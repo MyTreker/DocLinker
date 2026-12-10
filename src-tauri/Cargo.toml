@@ -1,0 +1,95 @@
+[package]
+name = "nodir"
+version = "1.0.0"
+description = "College Academic Note and Reference Manager"
+authors = ["noDir"]
+edition = "2021"
+
+[lib]
+name = "nodir_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "7"
+base64 = "0.22"
+open = "5"
+png = "0.17"
+
+# ArtCraft pure-Rust format engines (storytold/craft-libs)
+craft-csv = { path = "vendor/craft-libs/crates/csv" }
+craft-xlsx = { path = "vendor/craft-libs/crates/xlsx" }
+craft-docx = { path = "vendor/craft-libs/crates/docx" }
+craft-wordmodel = { path = "vendor/craft-libs/crates/wordmodel" }
+craft-pptx = { path = "vendor/craft-libs/crates/pptx" }
+craft-drawingml = { path = "vendor/craft-libs/crates/drawingml" }
+craft-markdown = { path = "vendor/craft-libs/crates/markdown" }
+craft-flow = { path = "vendor/craft-libs/crates/flow" }
+craft-image-codecs = { path = "vendor/craft-libs/crates/image-codecs" }
+craft-media = { path = "vendor/craft-libs/crates/media" }
+hayro = { path = "vendor/craft-libs/vendor/hayro" }
+hayro-interpret = { path = "vendor/craft-libs/vendor/hayro-interpret" }
+hayro-syntax = { path = "vendor/craft-libs/vendor/hayro-syntax" }
+
+# WordCraft exact page layout & rasterizer (storytold/wordcraft)
+wordcraft-geom = { path = "vendor/wordcraft/crates/geom" }
+wordcraft-doc = { path = "vendor/wordcraft/crates/doc" }
+wordcraft-docx = { path = "vendor/wordcraft/crates/docx" }
+wordcraft-fonts = { path = "vendor/wordcraft/crates/fonts" }
+wordcraft-layout = { path = "vendor/wordcraft/crates/layout" }
+wordcraft-render = { path = "vendor/wordcraft/crates/render" }
+
+# DeckCraft exact slide importer & rasterizer (storytold/deckcraft)
+deckcraft-model = { path = "vendor/deckcraft/crates/model" }
+deckcraft-pptx = { path = "vendor/deckcraft/crates/pptx" }
+deckcraft-ppt = { path = "vendor/deckcraft/crates/ppt" }
+deckcraft-render = { path = "vendor/deckcraft/crates/render" }
+
+[patch."https://github.com/storytold/craft-libs"]
+craft-proof = { path = "vendor/craft-libs/crates/proof" }
+craft-font-store = { path = "vendor/craft-libs/crates/font-store" }
+craft-font-catalog = { path = "vendor/craft-libs/crates/font-catalog" }
+craft-metafile = { path = "vendor/craft-libs/crates/metafile" }
+craft-codepage = { path = "vendor/craft-libs/crates/codepage" }
+craft-image-codecs = { path = "vendor/craft-libs/crates/image-codecs" }
+craft-tiff = { path = "vendor/craft-libs/crates/tiff" }
+craft-wordmodel = { path = "vendor/craft-libs/crates/wordmodel" }
+craft-docx = { path = "vendor/craft-libs/crates/docx" }
+craft-flow = { path = "vendor/craft-libs/crates/flow" }
+craft-html = { path = "vendor/craft-libs/crates/html" }
+craft-math = { path = "vendor/craft-libs/crates/math" }
+craft-mime = { path = "vendor/craft-libs/crates/mime" }
+craft-xml = { path = "vendor/craft-libs/crates/xml" }
+craft-zip = { path = "vendor/craft-libs/crates/zip" }
+craft-opc = { path = "vendor/craft-libs/crates/opc" }
+craft-cfb = { path = "vendor/craft-libs/crates/cfb" }
+craft-pptx = { path = "vendor/craft-libs/crates/pptx" }
+craft-drawingml = { path = "vendor/craft-libs/crates/drawingml" }
+craft-ppt-binary = { path = "vendor/craft-libs/crates/ppt-binary" }
+
+[patch.crates-io]
+hayro = { path = "vendor/craft-libs/vendor/hayro" }
+hayro-interpret = { path = "vendor/craft-libs/vendor/hayro-interpret" }
+hayro-syntax = { path = "vendor/craft-libs/vendor/hayro-syntax" }
+hayro-jbig2 = { path = "vendor/craft-libs/vendor/hayro-jbig2" }
+hayro-cmap = { path = "vendor/craft-libs/vendor/hayro-cmap" }
+hayro-postscript = { path = "vendor/craft-libs/vendor/hayro-postscript" }
+linesweeper = { path = "vendor/craft-libs/vendor/linesweeper" }
+vello_common = { path = "vendor/craft-libs/vendor/vello_common" }
+vello_cpu = { path = "vendor/craft-libs/vendor/vello_cpu" }
+skrifa = { path = "vendor/craft-libs/vendor/skrifa" }
+kurbo = { path = "vendor/craft-libs/vendor/kurbo" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
