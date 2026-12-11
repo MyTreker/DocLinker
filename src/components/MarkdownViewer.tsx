@@ -18,7 +18,6 @@ import {
 import type { FileItem, ReadingSettings } from '../types';
 import { 
   renderMarkdownToHtml, 
-  calculateReadingTime, 
   extractTableOfContents, 
   getTaskProgress 
 } from '../utils/markdownUtils';
@@ -412,10 +411,6 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
 
   const wordCount = useMemo(() => {
     return content.trim() ? content.trim().split(/\s+/).length : 0;
-  }, [content]);
-
-  const readingTimeMinutes = useMemo(() => {
-    return calculateReadingTime(content);
   }, [content]);
 
   const tocItems = useMemo(() => {
@@ -827,18 +822,14 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
           <span className="file-tag">
             <FileText size={12} style={{ color: 'var(--primary)' }} /> {file.name}
           </span>
-          <span className="dot-sep">•</span>
+        </div>
+
+        <div className="footer-meta-right">
           <span>{wordCount} words</span>
           <span className="dot-sep">•</span>
           <span>{lineCount} lines (Line {activeLine})</span>
           <span className="dot-sep">•</span>
           <span>{content.length} chars</span>
-        </div>
-
-        <div className="footer-meta-right">
-          <span>📖 ~{readingTimeMinutes} min read</span>
-          <span className="dot-sep">•</span>
-          <span className="engine-tag">Study Markdown Engine</span>
         </div>
       </footer>
     </div>

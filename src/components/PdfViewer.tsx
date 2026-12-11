@@ -653,11 +653,6 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', color: 'var(--text-main)' }}>
           <FileText size={16} style={{ color: '#ef4444' }} />
           <span style={{ fontWeight: 700 }}>{file.name}</span>
-          {useCraftPdf && (
-            <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc' }}>
-              PdfCraft Rust
-            </span>
-          )}
         </div>
 
         {/* Page Jump Controls */}
@@ -781,7 +776,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
               <button
                 className="tool-btn"
                 onClick={cycleReadingMode}
-                title="Cycle PdfCraft Reading Colors (Light / Dark / Sepia)"
+                title="Cycle Reading Colors (Light / Dark / Sepia)"
                 style={{
                   marginLeft: 2,
                   background: readingMode === 'dark' ? 'rgba(99, 102, 241, 0.2)' : readingMode === 'sepia' ? 'rgba(217, 119, 6, 0.18)' : undefined,

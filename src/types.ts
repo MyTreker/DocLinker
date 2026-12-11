@@ -110,6 +110,7 @@ export interface ReadingSettings {
   speedReadingActive: boolean;
   speedReadingWpm: number;
   hideDotFolders?: boolean;
+  uiScale?: number;
 }
 
 export interface Flashcard {

@@ -29,7 +29,8 @@ const DEFAULT_READING_PREFS: Partial<ReadingSettings> = {
   showToc: false,
   speedReadingActive: false,
   speedReadingWpm: 300,
-  hideDotFolders: true
+  hideDotFolders: true,
+  uiScale: 100
 };
 
 const THEME_PRESETS = [
@@ -451,6 +452,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       checked={Boolean(readingSettings.showToc)}
                       onChange={(next) => onUpdateReadingSettings({ showToc: next })}
                     />
+                  </div>
+
+                  {/* Global UI Scale (Icons & Text) */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--bg-surface)', border: '1px solid var(--border-color)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)' }}>App UI Scale (Icons & Text)</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Scale all icons, menus, and text across the entire app (Default: 100%)</div>
+                      </div>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>
+                        {readingSettings.uiScale ?? 100}%
+                      </span>
+                    </div>
+
+                    <input
+                      type="range"
+                      min={75}
+                      max={150}
+                      step={5}
+                      value={readingSettings.uiScale ?? 100}
+                      onChange={(e) => onUpdateReadingSettings({ uiScale: Number(e.target.value) })}
+                      style={{ width: '100%', accentColor: 'var(--primary)', cursor: 'pointer' }}
+                    />
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {[90, 100, 110, 125, 150].map((pct) => {
+                        const isCurrent = (readingSettings.uiScale ?? 100) === pct;
+                        return (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => onUpdateReadingSettings({ uiScale: pct })}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: 6,
+                              border: isCurrent
+                                ? '1px solid color-mix(in srgb, var(--text-main) 24%, transparent)'
+                                : '1px solid var(--border-color)',
+                              background: isCurrent
+                                ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))'
+                                : 'transparent',
+                              color: isCurrent ? 'var(--text-main)' : 'var(--text-muted)',
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {pct}%
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </>

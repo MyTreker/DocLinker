@@ -38,6 +38,9 @@ import {
 } from 'lucide-react';
 import type { FileItem, MainDirectory } from '../types';
 import { getGlobalSession, saveGlobalSession } from '../utils/stateMemory';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { isTauriRuntime } from '../utils/craftViewers';
 
 interface SidebarProps {
   mainDir: MainDirectory;
@@ -60,6 +63,7 @@ interface SidebarProps {
   hideDotFolders?: boolean;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
+  onRefreshVault?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -82,7 +86,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setSearchQuery,
   hideDotFolders = true,
   isCollapsed = false,
-  onToggleCollapse
+  onToggleCollapse,
+  onRefreshVault
 }) => {
   // Expanded Folders state persisted in global session
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>(() => {
@@ -130,7 +135,200 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Drag & Drop State
   const [draggedItem, setDraggedItem] = useState<FileItem | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
+  const [isRootDropTarget, setIsRootDropTarget] = useState<boolean>(false);
   const dragHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHoverFolderIdRef = useRef<string | null>(null);
+  const dragAutoOpenedFoldersRef = useRef<Map<string, string>>(new Map());
+  const sidebarRef = useRef<HTMLElement | null>(null);
+
+  const restoreAutoOpenedFolders = useCallback((keepTargetDir?: string | null) => {
+    const autoOpened = dragAutoOpenedFoldersRef.current;
+    if (autoOpened.size === 0) return;
+
+    const norm = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+    const normKeep = keepTargetDir ? norm(keepTargetDir) : '';
+    const toClose: string[] = [];
+
+    autoOpened.forEach((folderPath, folderId) => {
+      const normFolder = norm(folderPath);
+      const keep = Boolean(
+        normKeep &&
+        (normKeep === normFolder || normKeep.startsWith(`${normFolder}/`))
+      );
+      if (!keep) {
+        toClose.push(folderId);
+      }
+    });
+
+    if (toClose.length === 0) return;
+    toClose.forEach((id) => autoOpened.delete(id));
+    setExpandedFolders((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const id of toClose) {
+        if (next[id]) {
+          next[id] = false;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const resolveItemFullPath = useCallback(
+    (item: FileItem): string => {
+      if (item.fullPath) return item.fullPath;
+      if (!mainDir.path || !item.path) return '';
+      const cleanMain = mainDir.path.replace(/[\\/]+$/, '');
+      const cleanSub = item.path.replace(/^[\\/]+/, '');
+      return `${cleanMain}\\${cleanSub.replace(/\//g, '\\')}`;
+    },
+    [mainDir.path]
+  );
+
+  const openFolderInExplorer = useCallback((targetFolderPath: string) => {
+    if (!targetFolderPath) return;
+    if (isTauriRuntime()) {
+      invoke<string>('open_external_file', { filePath: targetFolderPath }).catch(() => {});
+    } else if (window.electronAPI?.openExternalFile) {
+      window.electronAPI.openExternalFile(targetFolderPath);
+    }
+  }, []);
+
+  // Native OS Inbound Drag & Drop (from Windows Explorer / Desktop / anywhere -> auto-open hovered folder + copy)
+  useEffect(() => {
+    if (!isTauriRuntime() || !mainDir.path) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+
+    const getDropTargetFromPosition = (pos: { x: number; y: number }) => {
+      const dpr = window.devicePixelRatio || 1;
+      const cssX = pos.x / dpr;
+      const cssY = pos.y / dpr;
+      const el = document.elementFromPoint(cssX, cssY) as HTMLElement | null;
+
+      const folderEl = el?.closest('[data-folder-fullpath]') as HTMLElement | null;
+      if (folderEl) {
+        return {
+          folderId: folderEl.getAttribute('data-folder-id') || null,
+          targetDir: folderEl.getAttribute('data-folder-fullpath') || mainDir.path,
+          inSidebar: true
+        };
+      }
+
+      const sidebarEl = el?.closest('.sidebar, .gemini-sidebar');
+      if (sidebarEl) {
+        return {
+          folderId: null,
+          targetDir: mainDir.path,
+          inSidebar: true
+        };
+      }
+
+      const rect = sidebarRef.current?.getBoundingClientRect();
+      if (rect && cssX >= rect.left && cssX <= rect.right && cssY >= rect.top && cssY <= rect.bottom) {
+        return {
+          folderId: null,
+          targetDir: mainDir.path,
+          inSidebar: true
+        };
+      }
+      return null;
+    };
+
+    const clearHoverState = () => {
+      if (dragHoverTimerRef.current) {
+        clearTimeout(dragHoverTimerRef.current);
+        dragHoverTimerRef.current = null;
+      }
+      lastHoverFolderIdRef.current = null;
+      setDropTargetFolderId(null);
+      setIsRootDropTarget(false);
+    };
+
+    getCurrentWebviewWindow()
+      .onDragDropEvent(async (event) => {
+        if (cancelled) return;
+        const payload = event.payload;
+
+        if (payload.type === 'enter' || payload.type === 'over') {
+          const hit = getDropTargetFromPosition(payload.position);
+          const nextFolderId = hit?.folderId || null;
+          setIsRootDropTarget(Boolean(hit?.inSidebar && !nextFolderId));
+
+          if (nextFolderId !== lastHoverFolderIdRef.current) {
+            if (dragHoverTimerRef.current) {
+              clearTimeout(dragHoverTimerRef.current);
+              dragHoverTimerRef.current = null;
+            }
+            lastHoverFolderIdRef.current = nextFolderId;
+            setDropTargetFolderId(nextFolderId);
+            restoreAutoOpenedFolders(hit?.folderId ? hit.targetDir : null);
+
+            if (nextFolderId && hit?.targetDir) {
+              const targetDirForTimer = hit.targetDir;
+              dragHoverTimerRef.current = setTimeout(() => {
+                setExpandedFolders((prev) => {
+                  if (prev[nextFolderId]) return prev;
+                  dragAutoOpenedFoldersRef.current.set(nextFolderId, targetDirForTimer);
+                  return { ...prev, [nextFolderId]: true };
+                });
+              }, 450);
+            }
+          }
+        } else if (payload.type === 'leave') {
+          clearHoverState();
+          restoreAutoOpenedFolders(null);
+        } else if (payload.type === 'drop') {
+          const hit = getDropTargetFromPosition(payload.position);
+          clearHoverState();
+
+          if (!hit?.inSidebar || !payload.paths || payload.paths.length === 0) {
+            restoreAutoOpenedFolders(null);
+            return;
+          }
+          restoreAutoOpenedFolders(hit.folderId ? hit.targetDir : null);
+          dragAutoOpenedFoldersRef.current.clear();
+          const targetDir = hit.targetDir;
+          const norm = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+          const normTarget = norm(targetDir);
+
+          let copiedAny = false;
+          for (const srcPath of payload.paths) {
+            const normSrc = norm(srcPath);
+            const srcParent = normSrc.split('/').slice(0, -1).join('/');
+            // Skip dropping onto self or same parent folder
+            if (!srcPath || normSrc === normTarget || srcParent === normTarget) continue;
+            try {
+              const ok = await invoke<boolean>('copy_item', {
+                sourcePath: srcPath,
+                targetDir
+              });
+              if (ok) copiedAny = true;
+            } catch {}
+          }
+
+          if (hit.folderId) {
+            const fid = hit.folderId;
+            setExpandedFolders((prev) => ({ ...prev, [fid]: true }));
+          }
+          if (copiedAny && onRefreshVault) {
+            onRefreshVault();
+          }
+        }
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+      clearHoverState();
+    };
+  }, [mainDir.path, onRefreshVault]);
 
   // Modals & Clipboard state
   const [itemToDelete, setItemToDelete] = useState<FileItem | null>(null);
@@ -199,7 +397,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }
           if (item.type === 'md') md++;
           else if (item.type === 'code') code++;
-          else if (item.type === 'csv') csv++;
+          else if (item.type === 'csv' || item.type === 'xlsx') csv++;
           else if (item.type === 'pdf') pdf++;
           else if (item.type === 'image') image++;
           else if (item.type === 'video') video++;
@@ -309,6 +507,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Drag & Drop Handlers
   const handleDragStart = (e: React.DragEvent, item: FileItem) => {
     e.stopPropagation();
+
+    if (isTauriRuntime()) {
+      const fullPath = resolveItemFullPath(item);
+      if (fullPath) {
+        e.preventDefault();
+        setDraggedItem(item);
+        invoke('start_native_drag', {
+          paths: [fullPath]
+        })
+          .catch(() => {})
+          .finally(() => {
+            setDraggedItem(null);
+          });
+        return;
+      }
+    }
+
     setDraggedItem(item);
     e.dataTransfer.setData('text/plain', item.id);
     e.dataTransfer.effectAllowed = 'move';
@@ -321,10 +536,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     if (dropTargetFolderId !== folder.id) {
       setDropTargetFolderId(folder.id);
+      const folderFullPath = resolveItemFullPath(folder);
+      restoreAutoOpenedFolders(folderFullPath);
 
       if (dragHoverTimerRef.current) clearTimeout(dragHoverTimerRef.current);
       dragHoverTimerRef.current = setTimeout(() => {
-        setExpandedFolders(prev => ({ ...prev, [folder.id]: true }));
+        setExpandedFolders(prev => {
+          if (prev[folder.id]) return prev;
+          if (folderFullPath) dragAutoOpenedFoldersRef.current.set(folder.id, folderFullPath);
+          return { ...prev, [folder.id]: true };
+        });
       }, 500);
     }
   };
@@ -341,9 +562,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
     e.stopPropagation();
     if (dragHoverTimerRef.current) clearTimeout(dragHoverTimerRef.current);
     setDropTargetFolderId(null);
+    setIsRootDropTarget(false);
+    restoreAutoOpenedFolders(resolveItemFullPath(targetFolder));
+    dragAutoOpenedFoldersRef.current.clear();
 
     if (draggedItem && onMoveItem && draggedItem.id !== targetFolder.id) {
       await onMoveItem(draggedItem, targetFolder.path);
+      setDraggedItem(null);
+    }
+  };
+
+  const handleDragOverRoot = (e: React.DragEvent) => {
+    if (!draggedItem || !mainDir.path) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDropTargetFolderId(null);
+    restoreAutoOpenedFolders(null);
+    if (!isRootDropTarget) setIsRootDropTarget(true);
+  };
+
+  const handleDragLeaveRoot = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsRootDropTarget(false);
+      restoreAutoOpenedFolders(null);
+    }
+  };
+
+  const handleDropOnRoot = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsRootDropTarget(false);
+    setDropTargetFolderId(null);
+    restoreAutoOpenedFolders(null);
+    if (draggedItem && onMoveItem && mainDir.path) {
+      await onMoveItem(draggedItem, mainDir.path);
       setDraggedItem(null);
     }
   };
@@ -371,6 +622,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div key={file.id}>
           {/* Folder Row */}
           <div 
+            data-folder-id={file.id}
+            data-folder-fullpath={resolveItemFullPath(file)}
             className={`tree-item-row folder-row ${isExpanded ? 'active-folder' : ''} ${isDropTarget ? 'drop-target' : ''} ${isContextTarget ? 'context-target' : ''}`}
             draggable={true}
             onDragStart={(e) => handleDragStart(e, file)}
@@ -454,10 +707,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {file.type === 'video' && <VideoIcon size={13} className="file-icon icon-video" />}
           {(file.type === 'audio' || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase())) && <MusicIcon size={13} className="file-icon icon-audio" style={{ color: '#ec4899' }} />}
           {file.type === 'code' && <CodeIcon size={13} className="file-icon icon-code" />}
-          {file.type === 'csv' && <FileSpreadsheet size={13} className="file-icon icon-csv" />}
+          {(file.type === 'csv' || file.type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase())) && <FileSpreadsheet size={13} className="file-icon icon-csv" style={{ color: '#22c55e' }} />}
           {(file.type === 'ipynb' || (file.extension || '').toLowerCase() === 'ipynb' || file.name.toLowerCase().endsWith('.ipynb')) && <FileCode size={13} className="file-icon icon-ipynb" style={{ color: '#f97316' }} />}
           {file.type === 'yt' && <VideoIcon size={13} className="file-icon icon-yt" style={{ color: '#ef4444' }} />}
-          {file.type === 'other' && !['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba', 'ipynb'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase()) && <File size={13} className="file-icon icon-other" />}
+          {file.type === 'other' && !['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba', 'ipynb', 'csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase()) && <File size={13} className="file-icon icon-other" />}
           
           <span className="node-label-text" title={file.name}>
             {file.name}
@@ -568,7 +821,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               src="/nodirlogo.png"
               onError={(e) => { (e.currentTarget as HTMLImageElement).src = './nodirlogo.png'; }}
               alt="noDir"
-              style={{ width: 42, height: 42, objectFit: 'contain' }}
+              style={{ width: 24, height: 24, objectFit: 'contain' }}
             />
           </div>
         </div>
@@ -577,7 +830,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside className="sidebar gemini-sidebar" style={{ userSelect: 'none' }}>
+    <aside
+      ref={sidebarRef}
+      className="sidebar gemini-sidebar"
+      style={{ userSelect: 'none' }}
+      onDragOver={handleDragOverRoot}
+      onDragLeave={handleDragLeaveRoot}
+      onDrop={handleDropOnRoot}
+    >
       
       {/* Gemini-Style 2-Row Top Header: Row 1 = Menu + Vault Selector, Row 2 = Action Buttons */}
       <div
@@ -598,9 +858,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           <div
-            className="obsidian-vault-selector gemini-vault-pill"
+            className={`obsidian-vault-selector gemini-vault-pill ${isRootDropTarget ? 'drop-target-root' : ''}`}
             onClick={() => setShowVaultDropdown(!showVaultDropdown)}
-            title="Click to Switch Vault"
+            onDragOver={handleDragOverRoot}
+            onDragLeave={handleDragLeaveRoot}
+            onDrop={handleDropOnRoot}
+            title="Click to Switch Vault (or Drop files to copy to Main Folder)"
             style={{ flex: 1, minWidth: 0, justifyContent: 'space-between' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
@@ -608,7 +871,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 src="/nodirlogo.png"
                 onError={(e) => { (e.currentTarget as HTMLImageElement).src = './nodirlogo.png'; }}
                 alt="noDir Logo"
-                style={{ width: 34, height: 34, objectFit: 'contain', flexShrink: 0 }}
+                style={{ width: 20, height: 20, objectFit: 'contain', flexShrink: 0 }}
               />
               <span className="obsidian-vault-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {mainDir.name || 'Vault'}
@@ -776,12 +1039,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {showStarredSection && (
             <div className="vscode-accordion-body">
-              {counts.starredList.map(fav => (
+              {counts.starredList.map(fav => {
+                const isFavActive = activeFile ? (
+                  (activeFile.fullPath && fav.fullPath && activeFile.fullPath === fav.fullPath) ||
+                  (activeFile.path && fav.path && activeFile.path === fav.path) ||
+                  activeFile.id === fav.id
+                ) : false;
+                return (
                 <div
                   key={`star-${fav.id}`}
                   onClick={() => onSelectFile(fav)}
                   onContextMenu={(e) => handleContextMenu(e, fav)}
-                  className={`tree-item-row file-row ${contextMenu?.item?.id === fav.id ? 'context-target' : ''}`}
+                  className={`tree-item-row file-row ${isFavActive ? 'active' : ''} ${contextMenu?.item?.id === fav.id ? 'context-target' : ''}`}
                   style={{ paddingLeft: 18 }}
                 >
                   <div className="tree-row-content">
@@ -789,7 +1058,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="node-label-text">{fav.name}</span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -812,7 +1082,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* 7. Hierarchical Folder Tree Stream */}
       {showExplorerSection && (
         <div
-          className="sidebar-tree-viewport"
+          className={`sidebar-tree-viewport ${isRootDropTarget ? 'drop-target-root' : ''}`}
+          onDragOver={handleDragOverRoot}
+          onDragLeave={handleDragLeaveRoot}
+          onDrop={handleDropOnRoot}
           onContextMenu={(e) => handleContextMenu(e, null)}
         >
           {sortedRootFiles.length > 0 ? (
@@ -862,6 +1135,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <FolderPlus size={14} />
                 <span className="menu-label">New Folder</span>
               </button>
+
+              {mainDir.path && (
+                <button
+                  className="minimal-menu-item"
+                  onClick={() => {
+                    openFolderInExplorer(mainDir.path);
+                    setContextMenu(null);
+                  }}
+                >
+                  <FolderOpen size={14} />
+                  <span className="menu-label">Open in File Explorer</span>
+                </button>
+              )}
 
               {clipboardItem && (
                 <>
@@ -926,6 +1212,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <FolderPlus size={14} />
                 <span className="menu-label">New Subfolder</span>
               </button>
+
+              <button
+                className="minimal-menu-item"
+                onClick={() => {
+                  openFolderInExplorer(resolveItemFullPath(menuItem));
+                  setContextMenu(null);
+                }}
+              >
+                <FolderOpen size={14} />
+                <span className="menu-label">Open in File Explorer</span>
+              </button>
             </>
           ) : (
             <>
@@ -953,6 +1250,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Maximize2 size={14} />
                 <span className="menu-label">Open in Active Pane</span>
                 <span className="menu-shortcut">Enter</span>
+              </button>
+
+              <button
+                className="minimal-menu-item"
+                onClick={() => {
+                  const full = resolveItemFullPath(menuItem);
+                  const parentDir = full.replace(/[\\/][^\\/]+$/, '') || mainDir.path;
+                  openFolderInExplorer(parentDir);
+                  setContextMenu(null);
+                }}
+              >
+                <FolderOpen size={14} />
+                <span className="menu-label">Open Folder in Explorer</span>
               </button>
             </>
           )}

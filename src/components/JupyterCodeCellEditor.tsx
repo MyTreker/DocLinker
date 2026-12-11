@@ -30,20 +30,20 @@ interface JupyterCodeCellEditorProps {
 }
 
 const jnbHighlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: '#c084fc', fontWeight: '600' },
-  { tag: [tags.name, tags.deleted, tags.character, tags.macroName], color: '#e2e8f0' },
-  { tag: [tags.function(tags.variableName), tags.labelName], color: '#60a5fa' },
-  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: '#f97316' },
-  { tag: [tags.definition(tags.name), tags.separator], color: '#cbd5e1' },
-  { tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace], color: '#fbbf24' },
-  { tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link], color: '#38bdf8' },
-  { tag: [tags.meta, tags.comment], color: '#64748b', fontStyle: 'italic' },
-  { tag: tags.strong, fontWeight: 'bold' },
-  { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.heading, color: '#818cf8', fontWeight: 'bold' },
-  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: '#f472b6' },
-  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: '#4ade80' },
-  { tag: tags.invalid, color: '#f87171' }
+  { tag: tags.keyword, color: 'var(--hl-keyword)', fontWeight: '600' },
+  { tag: [tags.name, tags.deleted, tags.character, tags.macroName], color: 'var(--text-main)' },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: 'var(--hl-function)' },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: 'var(--hl-builtin)' },
+  { tag: [tags.definition(tags.name), tags.separator], color: 'var(--text-main)' },
+  { tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace], color: 'var(--hl-number)' },
+  { tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link], color: 'var(--hl-type)' },
+  { tag: [tags.meta, tags.comment], color: 'var(--hl-comment)', fontStyle: 'italic' },
+  { tag: tags.strong, fontWeight: 'bold', color: 'var(--text-main)' },
+  { tag: tags.emphasis, fontStyle: 'italic', color: 'var(--text-main)' },
+  { tag: tags.heading, color: 'var(--hl-function)', fontWeight: 'bold' },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: 'var(--hl-builtin)' },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: 'var(--hl-string)' },
+  { tag: tags.invalid, color: 'var(--accent-rose)' }
 ]);
 
 const jnbTheme = EditorView.theme({
@@ -55,8 +55,12 @@ const jnbTheme = EditorView.theme({
   },
   '.cm-content': {
     padding: '8px 0',
-    caretColor: 'var(--primary)',
+    caretColor: 'var(--text-main)',
     minHeight: '34px'
+  },
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--text-main) !important',
+    borderLeftWidth: '2px !important'
   },
   '.cm-line': {
     padding: '0 10px'

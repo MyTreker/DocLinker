@@ -12,27 +12,47 @@
 
 ## Features
 
-- **Open Directory Explorer**: Browse any local folder/vault with live search (auto-expanding matching folders), favorites, quick file/folder creation with automatic file-type detection, and context menus.
-- **Markdown Viewer & Split Editor**: GitHub-style Markdown rendering with KaTeX math, Mermaid diagrams, code blocks, manual save (`Ctrl+S`), and undo/redo history.
-- **Code Editor & Terminal**: Multi-language CodeMirror 6 editor with selectable themes, customizable font size/tab size/word wrap, and an integrated desktop shell terminal.
-- **Jupyter Notebooks (`.ipynb`)**: Minimal Colab-style notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`).
-- **Documents & Spreadsheets**:
-  - **PDF** (`PdfViewer`), **Word** (`.docx` via `wordcraft`), and **PowerPoint** (`.pptx`/`.ppt` via `deckcraft`) with per-file position memory and native printing.
-  - **CSV & Excel** (`.csv`, `.xlsx`) interactive table viewers.
-- **YouTube Notes (`.yt`)**:
-  - JSON-structured `.yt` files with ordered **Videos** playback, auto-advance on video end, inline title renaming, and automatic YouTube playlist import.
-- **Minimalist CD Audio Player**:
-  - Supports `.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`, `.wma`, and `.weba` with spinning CD + ID3v2/FLAC album art extraction (plus folder cover fallback), same-subfolder **Up Next** queue, Shuffle, Repeat (`off` / `all` / `one`), and playback speed controls.
-- **Image & Video Viewers**: Hardware-accelerated image viewer, SVG viewer, and local video player.
-- **2D Vault Graph & Summary**: Interactive force-directed graph of your workspace with theme-aware canvas rendering, zoom/physics HUD, node inspector, and vault analytics summary.
-- **Multi-Tab & Split Panes**: Drag/reorder tabs, split panes, quick search (`Ctrl+K` / `+`), and full keyboard navigation (`Ctrl+1..9`).
+### Workspace & File Management
+- **Open Directory Explorer**: Browse any local folder/vault with live search (auto-expanding matching folders and collapsing on clear), **Starred Notes**, sort by name/date/type, expand/collapse all, and clean monochrome active file highlighting.
+- **Native OS Drag & Drop**:
+  - **Drag out** files and folders from `noDir` to anywhere (Windows Explorer, Desktop, VS Code, browsers, etc.).
+  - **Drag in** files and folders from anywhere onto the **main folder** (vault pill or blank directory space) or any subfolder; hovering over closed folders auto-opens them and automatically closes them back to their pre-drag state if you move away or cancel without dropping.
+- **Windows File Explorer Integration**:
+  - **"Open with noDir"** & Windows file associations — open any supported file directly from File Explorer in clean single-file mode (collapses the sidebar and displays `noDir` with no vault files loaded).
+  - Sidebar context menu includes **Open in File Explorer** / **Open Folder in Explorer**, New File / New Folder (with automatic file-type detection), Cut / Copy / Paste, Rename, Star, Delete, and Open in New Tab.
+- **Multi-Window, Tabs & Split Panes**:
+  - Browser-style tab dragging: drag tabs vertically out of the tab bar to move them into another open `noDir` window or drop outside to detach into a new window; right-click tabs for **Move to Other Window** / **Move Tab to New Window**.
+  - Open blank secondary windows (`Ctrl+Shift+N`) with no duplicated open tabs, reorder tabs, use split panes, quick search (`Ctrl+K` / `+`), keyboard navigation (`Ctrl+1..9`), and theme presets (`full-black`, `dark`, `sepia`, `light`).
+- **2D Vault Graph & Summary**: Interactive force-directed knowledge graph with node inspector, zoom/physics HUD, and Summary Analytics (**File Types**, **Hub Notes**, **Folders**, **Storage**).
+- **Unified Settings & Global UI Scale**: Configure themes, **App UI Scale (Icons & Text)** (`75%`–`150%`, default `100%`), typography, viewer defaults, editor options, and keyboard shortcuts from the settings modal.
+
+### Viewers & Supported Formats
+- **Markdown Viewer & Split Editor (`.md`, `.markdown`, `.txt`)**:
+  - Opens in **Preview** mode by default, with **Split** (resizable divider + synchronized scrolling) and **Edit** modes, manual save (`Ctrl+S`), and undo/redo history.
+  - GitHub-style Markdown rendering with **KaTeX** math, **Mermaid** diagrams, **Outline (TOC)** sidebar, font size stepper, word/line/character/reading-time footer, theme-matched code/table scrollbars, and **100% offline Read Aloud (TTS)** with active paragraph highlighting.
+- **Code Editor & Terminal (`.js`, `.ts`, `.py`, `.rs`, `.java`, `.cpp`, `.c`, `.html`, `.css`, `.json`, `.sql`, `.xml`, `.yaml`, `.sh`, `.go`)**:
+  - Multi-language CodeMirror 6 editor with selectable themes, customizable font size/tab size/word wrap, and an integrated desktop shell terminal.
+- **Jupyter Notebooks (`.ipynb`)**:
+  - Modern notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`), with integrated cell headers, hover-reveal **+ Code / + Text** insert dividers, duplicate cell, structured error cards (**Copy** & traceback **Hide/Details** toggle), and dark-themed code cells paired with theme-aware Markdown cells.
+- **Documents & Presentations**:
+  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with per-file position memory.
+  - **Word (`.docx`, `.doc`)**: Native `wordcraft` page layout & rasterizer (`DocxViewer`).
+  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp`)**: Native `deckcraft` slide viewer (`PptxViewer`).
+- **Spreadsheets & Data (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)**:
+  - Interactive Rust-parsed table viewers (`XlsxViewer`, `CsvViewer`) with dedicated spreadsheet icons across the sidebar, tabs, and quick search.
+- **YouTube Notes (`.yt`, `.ytvd`, `.ytpy`)**:
+  - JSON-structured `.yt` files with a **Videos** drawer for adding video or playlist URLs (automatically importing all playlist videos), ordered playback with auto-advance, inline title renaming, and live seek/speed controls.
+- **Minimalist CD Audio Player (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`, `.wma`, `.weba`)**:
+  - Spinning CD + ID3v2/FLAC album art extraction (plus folder cover fallback), same-subfolder **Up Next** queue, Shuffle, Repeat (`off` / `all` / `one`), and playback speed controls.
+- **Image & Video Viewers (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.mp4`, `.webm`, `.mov`, `.mkv`, `.ogv`)**:
+  - Dedicated Image viewer, SVG viewer, and local Video player.
 
 ---
 
 ## Tech Stack
 
 - **Frontend**: React, TypeScript, Vite, CodeMirror 6, KaTeX, Mermaid, Lucide Icons
-- **Desktop & Backend**: Tauri v2, Rust (`craft-*`, `wordcraft-*`, `deckcraft-*`, `hayro`, `notify`)
+- **Desktop & Backend**: Tauri v2, Rust (`craft-*`, `wordcraft-*`, `deckcraft-*`, `hayro`, `drag`, `notify`)
 
 ---
 
@@ -75,7 +95,7 @@ npm run build
 Windows Desktop & NSIS Installer (`.exe`):
 
 ```bash
-npm run tauri -- build --bundles nsis -- --no-default-features
+npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 ```
 
 Build outputs:

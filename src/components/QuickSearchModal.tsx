@@ -208,7 +208,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     if (type === 'pdf' || ext === 'pdf') return <BookOpen size={15} style={{ color: '#fb7185' }} />;
     if (type === 'docx' || type === 'pptx' || ['doc', 'docx', 'ppt', 'pptx'].includes(ext)) return <File size={15} style={{ color: '#38bdf8' }} />;
     if (type === 'code') return <Code size={15} style={{ color: '#4ade80' }} />;
-    if (type === 'csv' || type === 'xlsx' || ext === 'csv' || ext === 'xlsx') return <FileSpreadsheet size={15} style={{ color: '#34d399' }} />;
+    if (type === 'csv' || type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes(ext)) return <FileSpreadsheet size={15} style={{ color: '#34d399' }} />;
     if (type === 'image') return <ImageIcon size={15} style={{ color: '#f59e0b' }} />;
     if (type === 'video') return <VideoIcon size={15} style={{ color: '#c084fc' }} />;
     return <FileText size={15} style={{ color: 'var(--primary)' }} />;

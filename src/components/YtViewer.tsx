@@ -73,16 +73,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
   const [ytData, setYtData] = useState<YtData>(() =>
     parseYtContent(file.content || file.url || '', file.name)
   );
-  const [inputUrl, setInputUrl] = useState<string>(
-    ytData.url ||
-      (ytData.videoId
-        ? `https://www.youtube.com/watch?v=${ytData.videoId}`
-        : ytData.playlistId
-          ? `https://www.youtube.com/playlist?list=${ytData.playlistId}`
-          : '')
-  );
-
-  const [isEditingUrl, setIsEditingUrl] = useState<boolean>(!ytData.videoId && !ytData.playlistId);
   const [showQueueDrawer, setShowQueueDrawer] = useState<boolean>(true);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [useNoCookie, setUseNoCookie] = useState<boolean>(true);
@@ -124,14 +114,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
     }
     const parsed = parseYtContent(file.content || file.url || '', file.name);
     setYtData(parsed);
-    setInputUrl(
-      parsed.url ||
-        (parsed.videoId
-          ? `https://www.youtube.com/watch?v=${parsed.videoId}`
-          : parsed.playlistId
-            ? `https://www.youtube.com/playlist?list=${parsed.playlistId}`
-            : '')
-    );
     setEmbedError(null);
 
     const parsedQueue: PlaylistItem[] = [];
@@ -181,14 +163,11 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
     }
 
     setVideoQueue(parsedQueue);
-    const hasLink = Boolean(parsed.videoId || parsed.playlistId || parsedQueue.length > 0);
     if (lastLoadedFileIdRef.current !== file.id) {
       lastLoadedFileIdRef.current = file.id;
       setActiveIndex(0);
       setShouldAutoplay(false);
-      setIsEditingUrl(!hasLink);
     } else {
-      if (hasLink) setIsEditingUrl(false);
       setActiveIndex((prev) => (parsedQueue.length === 0 ? 0 : Math.min(prev, parsedQueue.length - 1)));
     }
 
@@ -237,7 +216,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
           setVideoQueue(expanded);
           setYtData(updatedData);
           setActiveIndex(0);
-          setIsEditingUrl(false);
           persistYtData(updatedData, expanded);
         })
         .catch(() => {});
@@ -339,82 +317,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
     return '';
   }, [activeVid, currentPlaylistId, useNoCookie, shouldAutoplay, videoQueue.length]);
 
-  const handleSaveUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    const vid = extractYouTubeVideoId(inputUrl);
-    const pid = extractYouTubePlaylistId(inputUrl);
-    if (!vid && !pid) return;
-
-    const newTitle =
-      file.name.replace(/\.yt$/i, '').replace(/_/g, ' ') ||
-      (vid ? `YouTube (${vid})` : `Playlist (${pid})`);
-
-    const updatedData: YtData = {
-      ...ytData,
-      videoId: vid || '',
-      playlistId: pid || '',
-      url: inputUrl.trim(),
-      title: newTitle
-    };
-
-    const nextQueue: PlaylistItem[] = vid
-      ? [
-          { id: `main-${vid}`, videoId: vid, title: newTitle },
-          ...videoQueue.filter((q) => q.videoId !== vid)
-        ]
-      : videoQueue;
-
-    setYtData(updatedData);
-    setVideoQueue(nextQueue);
-    setActiveIndex(0);
-    setIsEditingUrl(false);
-    setEmbedError(null);
-    persistYtData(updatedData, nextQueue);
-
-    if (pid && isTauriRuntime()) {
-      invoke<Array<{ videoId: string; title: string }>>('fetch_youtube_playlist', {
-        playlistId: pid
-      })
-        .then((entries) => {
-          if (!entries?.length) return;
-          const now = Date.now();
-          const expanded: PlaylistItem[] = [];
-          const seen = new Set<string>();
-          if (vid) {
-            const matched = entries.find((entry) => entry.videoId === vid);
-            seen.add(vid);
-            expanded.push({
-              id: `main-${vid}`,
-              videoId: vid,
-              title: matched?.title || newTitle
-            });
-          }
-          entries.forEach((entry, idx) => {
-            if (entry.videoId && !seen.has(entry.videoId)) {
-              seen.add(entry.videoId);
-              expanded.push({
-                id: expanded.length === 0 ? `main-${entry.videoId}` : `pl-${now}-${idx}-${entry.videoId}`,
-                videoId: entry.videoId,
-                title: entry.title || `Video #${expanded.length + 1}`
-              });
-            }
-          });
-          if (expanded.length === 0) return;
-          const mergedData: YtData = {
-            ...updatedData,
-            videoId: expanded[0].videoId,
-            url: `https://www.youtube.com/watch?v=${expanded[0].videoId}`,
-            title: expanded[0].title
-          };
-          setYtData(mergedData);
-          setVideoQueue(expanded);
-          setActiveIndex(0);
-          persistYtData(mergedData, expanded);
-        })
-        .catch(() => {});
-    }
-  };
-
   const handleSeek = useCallback(
     (seconds: number) => {
       sendPlayerCommand('seekTo', [seconds, true]);
@@ -486,7 +388,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
             if (nextData !== latestData) {
               setYtData(nextData);
               setActiveIndex(0);
-              setIsEditingUrl(false);
             }
             setSearchQuery('');
             setEditingVideoId(null);
@@ -550,7 +451,6 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
     if (nextData !== ytData) {
       setYtData(nextData);
       setActiveIndex(0);
-      setIsEditingUrl(false);
     }
     setSearchQuery('');
     setEditingVideoId(null);
@@ -814,54 +714,7 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
         {/* Left: Video Player + Live Transport Strip */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#05070b' }}>
           <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {isEditingUrl ? (
-              <form
-                onSubmit={handleSaveUrl}
-                style={{
-                  width: '100%',
-                  maxWidth: 460,
-                  margin: 24,
-                  padding: 22,
-                  borderRadius: 14,
-                  background: 'var(--bg-surface-elevated)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 12
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                  <Youtube size={16} style={{ color: '#ef4444' }} />
-                  <span>Load YouTube Video or Playlist</span>
-                </div>
-                <input
-                  type="text"
-                  value={inputUrl}
-                  onChange={(e) => setInputUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=... or playlist URL"
-                  autoFocus
-                  style={{
-                    padding: '9px 12px',
-                    borderRadius: 9,
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-surface)',
-                    color: 'var(--text-main)',
-                    fontSize: '0.84rem',
-                    outline: 'none'
-                  }}
-                />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  {(ytData.videoId || ytData.playlistId) && (
-                    <button type="button" className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={() => setIsEditingUrl(false)}>
-                      Cancel
-                    </button>
-                  )}
-                  <button type="submit" className="btn-primary" style={{ padding: '6px 14px', fontSize: '0.78rem' }}>
-                    Load Video
-                  </button>
-                </div>
-              </form>
-            ) : embedUrl ? (
+            {embedUrl ? (
               <>
                 <iframe
                   ref={iframeRef}
@@ -911,18 +764,15 @@ export const YtViewer: React.FC<YtViewerProps> = ({ file, onContentChange }) => 
                 )}
               </>
             ) : (
-              <div style={{ textAlign: 'center', color: 'var(--text-dim)' }}>
+              <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: 24 }}>
                 <Youtube size={44} style={{ opacity: 0.35, marginBottom: 8 }} />
-                <p style={{ fontSize: '0.85rem', marginBottom: 10 }}>No YouTube link configured.</p>
-                <button type="button" className="btn-primary" onClick={() => setIsEditingUrl(true)}>
-                  Set YouTube Link
-                </button>
+                <p style={{ fontSize: '0.85rem', margin: 0 }}>Add a video or playlist URL from the Videos panel.</p>
               </div>
             )}
           </div>
 
           {/* Live Player Control Bar */}
-          {embedUrl && !isEditingUrl && (
+          {embedUrl && (
             <div
               style={{
                 display: 'flex',

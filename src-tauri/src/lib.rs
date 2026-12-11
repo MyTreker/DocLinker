@@ -1414,6 +1414,178 @@ async fn fetch_youtube_playlist(playlist_id: String) -> Result<Vec<PlaylistVideo
     .map_err(|e| format!("Task join error: {e}"))?
 }
 
+#[tauri::command]
+async fn start_native_drag(
+    app: AppHandle,
+    window: tauri::Window,
+    paths: Vec<String>,
+) -> Result<String, String> {
+    let file_paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    if file_paths.is_empty() {
+        return Err("No paths provided".to_string());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let icon_bytes = include_bytes!("../icons/32x32.png").to_vec();
+    app.run_on_main_thread(move || {
+        let res = drag::start_drag(
+            &window,
+            drag::DragItem::Files(file_paths),
+            drag::Image::Raw(icon_bytes),
+            |_result, _cursor_pos| {},
+            drag::Options {
+                skip_animatation_on_cancel_or_failure: false,
+                mode: drag::DragMode::Copy,
+            },
+        )
+        .map(|_| "ok".to_string())
+        .map_err(|e| e.to_string());
+        let _ = tx.send(res);
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
+fn build_external_file_item(path: &Path) -> Option<FileItem> {
+    if !path.is_file() {
+        return None;
+    }
+    let abs_path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let full_path = abs_path.to_string_lossy().to_string();
+    let name = abs_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| full_path.clone());
+    let ext = abs_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let classified = classify_file_type(&ext).to_string();
+    let meta = fs::metadata(&abs_path).ok();
+    let size = meta.as_ref().map(|m| m.len());
+    let last_modified = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64);
+    let module_name = abs_path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().to_string());
+
+    Some(FileItem {
+        id: format!("ext-{}", full_path),
+        name,
+        path: full_path.clone(),
+        full_path,
+        file_type: classified,
+        extension: ext,
+        size,
+        last_modified,
+        module_name,
+        children: None,
+        tags: None,
+        content: None,
+    })
+}
+
+#[tauri::command]
+fn get_launch_files() -> Vec<FileItem> {
+    let mut items = Vec::new();
+    for arg in std::env::args().skip(1) {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let p = Path::new(&arg);
+        if let Some(item) = build_external_file_item(p) {
+            items.push(item);
+        }
+    }
+    items
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBoundsInfo {
+    pub label: String,
+    pub title: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub is_focused: bool,
+}
+
+#[tauri::command]
+fn get_open_windows(app: AppHandle) -> Vec<WindowBoundsInfo> {
+    let mut windows = Vec::new();
+    for (label, win) in app.webview_windows() {
+        let pos = win.outer_position().ok();
+        let size = win.outer_size().ok();
+        if let (Some(p), Some(s)) = (pos, size) {
+            windows.push(WindowBoundsInfo {
+                label,
+                title: win.title().unwrap_or_else(|_| "noDir".to_string()),
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+                is_focused: win.is_focused().unwrap_or(false),
+            });
+        }
+    }
+    windows
+}
+
+#[tauri::command]
+async fn create_new_window(
+    app: AppHandle,
+    x: Option<f64>,
+    y: Option<f64>,
+    transfer_key: Option<String>,
+) -> Result<String, String> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let label = format!("nodir-win-{}", ts);
+    let route = match transfer_key.filter(|k| !k.trim().is_empty()) {
+        Some(key) => format!("index.html?transferKey={}", key),
+        None => "index.html?newWindow=1".to_string(),
+    };
+
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        &label,
+        tauri::WebviewUrl::App(route.into()),
+    )
+    .title("noDir")
+    .inner_size(1366.0, 868.0)
+    .min_inner_size(1000.0, 650.0)
+    .background_color(tauri::window::Color(11, 15, 25, 255))
+    .resizable(true);
+
+    if let (Some(px), Some(py)) = (x, y) {
+        builder = builder.position(px.max(0.0), py.max(0.0));
+    }
+
+    builder.build().map_err(|e| format!("Failed to create window: {e}"))?;
+    Ok(label)
+}
+
+#[tauri::command]
+fn transfer_tab_to_window(
+    app: AppHandle,
+    target_label: String,
+    payload_json: String,
+) -> Result<(), String> {
+    app.emit_to(&target_label, "nodir:tab-transfer", payload_json)
+        .map_err(|e| format!("Failed to emit tab transfer: {e}"))?;
+    if let Some(win) = app.get_webview_window(&target_label) {
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1447,6 +1619,11 @@ pub fn run() {
             run_python_cell_fast,
             restart_python_kernel,
             fetch_youtube_playlist,
+            start_native_drag,
+            get_launch_files,
+            get_open_windows,
+            create_new_window,
+            transfer_tab_to_window,
             viewers::inspect_pdf,
             viewers::render_pdf_page,
             viewers::parse_docx,

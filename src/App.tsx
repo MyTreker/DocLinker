@@ -39,6 +39,18 @@ import {
 } from './utils/fileSystem';
 import { getGlobalSession, saveGlobalSession, flushPendingStateSaves } from './utils/stateMemory';
 import { clearMarkdownRenderCache } from './utils/markdownUtils';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { isTauriRuntime } from './utils/craftViewers';
+import {
+  registerCurrentWindowHeartbeat,
+  consumeDetachedTabOnMount,
+  subscribeToIncomingTabTransfers,
+  sendTabToTargetWindow,
+  detachTabToNewWindow,
+  getOtherRegisteredWindows,
+  type WindowBoundsInfo
+} from './utils/windowTabs';
 
 export function App() {
   const [mainDir, setMainDir] = useState<MainDirectory>(EMPTY_MAIN_DIRECTORY);
@@ -139,10 +151,13 @@ export function App() {
   const [settings, setSettings] = useState<ReadingSettings>(() => {
     let savedTheme: any = 'full-black';
     let savedHideDotFolders = true;
+    let savedUiScale = 100;
     try {
       savedTheme = localStorage.getItem('notestack_permanent_theme_v1') || 'full-black';
       const rawHide = localStorage.getItem('notestack_hide_dot_folders_v1');
       if (rawHide !== null) savedHideDotFolders = rawHide === 'true';
+      const rawScale = Number(localStorage.getItem('notestack_ui_scale_v1'));
+      if (rawScale >= 75 && rawScale <= 150) savedUiScale = rawScale;
     } catch {}
     return {
       theme: savedTheme,
@@ -153,82 +168,197 @@ export function App() {
       showToc: true,
       speedReadingActive: false,
       speedReadingWpm: 300,
-      hideDotFolders: savedHideDotFolders
+      hideDotFolders: savedHideDotFolders,
+      uiScale: savedUiScale
     };
   });
 
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   const isSessionLoadedRef = useRef<boolean>(false);
+  const isSecondaryWindowRef = useRef<boolean>(false);
 
   useEffect(() => {
     async function loadSavedDirectory() {
       try {
-        const savedDir = await getSavedMainDirectoryOnLaunch();
-        if (savedDir) {
-          setMainDir(savedDir);
+        const searchParams = new URLSearchParams(window.location.search);
+        const isBlankNewWindow = searchParams.get('newWindow') === '1';
+        const detachedTab = consumeDetachedTabOnMount();
+        const otherRegistered = getOtherRegisteredWindows();
+        const tauriWindows = isTauriRuntime()
+          ? await invoke<WindowBoundsInfo[]>('get_open_windows').catch(() => [] as WindowBoundsInfo[])
+          : [];
+        const isSecondaryWindow =
+          isBlankNewWindow ||
+          Boolean(detachedTab) ||
+          otherRegistered.length > 0 ||
+          tauriWindows.length > 1;
 
-          const session = getGlobalSession();
+        if (isSecondaryWindow) {
+          isSecondaryWindowRef.current = true;
+          if (isBlankNewWindow) {
+            window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+          }
+        }
+        const launchFiles = isTauriRuntime()
+          ? await invoke<FileItem[]>('get_launch_files').catch(() => [] as FileItem[])
+          : [];
 
-          const flattenAllFiles = (items: FileItem[]): FileItem[] => {
-            const res: FileItem[] = [];
-            for (const item of items) {
-              if (item.type !== 'folder') res.push(item);
-              if (item.children) res.push(...flattenAllFiles(item.children));
-            }
-            return res;
-          };
+        if (launchFiles.length > 0 && !detachedTab?.file) {
+          isSecondaryWindowRef.current = true;
+          setMainDir({
+            ...EMPTY_MAIN_DIRECTORY,
+            name: 'noDir',
+            path: '',
+            subDirectories: [],
+            files: [],
+            allVaults: []
+          });
+          setIsSidebarVisible(false);
 
-          const allVaultFiles = flattenAllFiles(savedDir.files);
-          const normalizePath = (p?: string) => (p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
-
-          // 1. Restore all open tabs if openTabPaths exist
-          if (session.openTabPaths && session.openTabPaths.length > 0) {
-            const restoredTabs: FileItem[] = [];
-            for (let i = 0; i < session.openTabPaths.length; i++) {
-              const pathKey = session.openTabPaths[i];
-              const matched = allVaultFiles.find(item => 
-                normalizePath(item.fullPath) === normalizePath(pathKey) ||
-                normalizePath(item.path) === normalizePath(pathKey) ||
-                item.id === pathKey ||
-                normalizePath(item.name) === normalizePath(pathKey)
-              );
-              if (matched) {
-                const loaded = await ensureFileContentLoaded(matched);
-                const uniqueTabId = `tab_${loaded.id}_restored_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
-                const tabInstance: FileItem = {
-                  ...loaded,
-                  tabId: uniqueTabId
-                };
-                restoredTabs.push(tabInstance);
-              }
-            }
-
-            if (restoredTabs.length > 0) {
-              setOpenTabs(restoredTabs);
-
-              let activeToSet = restoredTabs[0];
-              if (session.lastActiveFilePath) {
-                const activeMatched = restoredTabs.find(t => 
-                  normalizePath(t.fullPath) === normalizePath(session.lastActiveFilePath) ||
-                  normalizePath(t.path) === normalizePath(session.lastActiveFilePath)
-                );
-                if (activeMatched) activeToSet = activeMatched;
-              }
-
-              setActiveFile(activeToSet);
-              setPaneActiveFileIds([activeToSet.tabId || activeToSet.id, null]);
-
-              if (session.lastViewMode) {
-                setViewMode(session.lastViewMode as ViewMode);
-              } else {
-                setViewMode(activeToSet.type === 'md' ? 'split' : 'preview');
-              }
-              isSessionLoadedRef.current = true;
-              return;
-            }
+          const openedLaunchTabs: FileItem[] = [];
+          for (let i = 0; i < launchFiles.length; i++) {
+            const loaded = await ensureFileContentLoaded(launchFiles[i]);
+            const uniqueTabId = `tab_launch_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+            openedLaunchTabs.push({
+              ...loaded,
+              tabId: uniqueTabId
+            });
           }
 
-          // Fallback: restore single last active file if openTabPaths was not saved yet
+          if (openedLaunchTabs.length > 0) {
+            const target = openedLaunchTabs[0];
+            setOpenTabs(openedLaunchTabs);
+            setActiveFile(target);
+            setPaneActiveFileIds([target.tabId || target.id, null]);
+            setViewMode('preview');
+            isSessionLoadedRef.current = true;
+            return;
+          }
+        }
+
+        const savedDir = await getSavedMainDirectoryOnLaunch();
+        const normalizePath = (p?: string) => (p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+
+        const flattenAllFiles = (items: FileItem[]): FileItem[] => {
+          const res: FileItem[] = [];
+          for (const item of items) {
+            if (item.type !== 'folder') res.push(item);
+            if (item.children) res.push(...flattenAllFiles(item.children));
+          }
+          return res;
+        };
+
+        const allVaultFiles = savedDir ? flattenAllFiles(savedDir.files) : [];
+        if (savedDir) {
+          setMainDir(savedDir);
+        }
+
+        if (isSecondaryWindow && !detachedTab?.file && launchFiles.length === 0) {
+          setOpenTabs([]);
+          setActiveFile(null);
+          setPaneActiveFileIds([null, null]);
+          setViewMode('dashboard');
+          isSessionLoadedRef.current = true;
+          return;
+        }
+
+        const session = savedDir ? getGlobalSession() : null;
+        const restoredTabs: FileItem[] = [];
+
+        if (savedDir && session?.openTabPaths && session.openTabPaths.length > 0) {
+          for (let i = 0; i < session.openTabPaths.length; i++) {
+            const pathKey = session.openTabPaths[i];
+            const matched = allVaultFiles.find(item => 
+              normalizePath(item.fullPath) === normalizePath(pathKey) ||
+              normalizePath(item.path) === normalizePath(pathKey) ||
+              item.id === pathKey ||
+              normalizePath(item.name) === normalizePath(pathKey)
+            );
+            if (matched) {
+              const loaded = await ensureFileContentLoaded(matched);
+              const uniqueTabId = `tab_${loaded.id}_restored_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+              restoredTabs.push({
+                ...loaded,
+                tabId: uniqueTabId
+              });
+            }
+          }
+        }
+
+        if (detachedTab?.file) {
+          const loaded = await ensureFileContentLoaded(detachedTab.file);
+          const uniqueTabId = `tab_detached_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+          const tabInstance: FileItem = {
+            ...loaded,
+            tabId: uniqueTabId
+          };
+          setOpenTabs([tabInstance]);
+          setActiveFile(tabInstance);
+          setPaneActiveFileIds([uniqueTabId, null]);
+          setViewMode(detachedTab.viewMode || 'preview');
+          isSessionLoadedRef.current = true;
+          return;
+        }
+
+        if (launchFiles.length > 0) {
+          const openedLaunchTabs: FileItem[] = [];
+          for (let i = 0; i < launchFiles.length; i++) {
+            const extFile = launchFiles[i];
+            const normExt = normalizePath(extFile.fullPath);
+            const existingTab = restoredTabs.find(t => normalizePath(t.fullPath) === normExt);
+            if (existingTab) {
+              openedLaunchTabs.push(existingTab);
+              continue;
+            }
+            const vaultMatch = allVaultFiles.find(item => normalizePath(item.fullPath) === normExt);
+            const loaded = await ensureFileContentLoaded(vaultMatch || extFile);
+            const uniqueTabId = `tab_launch_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+            const tabInstance: FileItem = {
+              ...loaded,
+              tabId: uniqueTabId
+            };
+            restoredTabs.push(tabInstance);
+            openedLaunchTabs.push(tabInstance);
+          }
+
+          if (openedLaunchTabs.length > 0) {
+            const target = openedLaunchTabs[0];
+            setOpenTabs(restoredTabs);
+            setActiveFile(target);
+            setPaneActiveFileIds([target.tabId || target.id, null]);
+            setViewMode('preview');
+            isSessionLoadedRef.current = true;
+            return;
+          }
+        }
+
+        if (savedDir && session) {
+          // 1. Restore all open tabs if openTabPaths exist
+          if (restoredTabs.length > 0) {
+            setOpenTabs(restoredTabs);
+
+            let activeToSet = restoredTabs[0];
+            if (session.lastActiveFilePath) {
+              const activeMatched = restoredTabs.find(t => 
+                normalizePath(t.fullPath) === normalizePath(session.lastActiveFilePath) ||
+                normalizePath(t.path) === normalizePath(session.lastActiveFilePath)
+              );
+              if (activeMatched) activeToSet = activeMatched;
+            }
+
+            setActiveFile(activeToSet);
+            setPaneActiveFileIds([activeToSet.tabId || activeToSet.id, null]);
+
+            if (session.lastViewMode) {
+              setViewMode(session.lastViewMode as ViewMode);
+            } else {
+              setViewMode('preview');
+            }
+            isSessionLoadedRef.current = true;
+            return;
+          }
+
+          // 2. Fallback: restore single last active file if openTabPaths was not saved yet
           if (session.lastActiveFilePath) {
             const matched = allVaultFiles.find(item => 
               normalizePath(item.fullPath) === normalizePath(session.lastActiveFilePath) ||
@@ -242,7 +372,7 @@ export function App() {
               if (session.lastViewMode) {
                 setViewMode(session.lastViewMode as ViewMode);
               } else {
-                setViewMode(loaded.type === 'md' ? 'split' : 'preview');
+                setViewMode('preview');
               }
             }
           }
@@ -255,8 +385,33 @@ export function App() {
     loadSavedDirectory();
   }, []);
 
+  // Multi-window tab transfer registration & listener
   useEffect(() => {
-    if (!isSessionLoadedRef.current) return; // Prevent overwriting stored session on initial mount!
+    const stopHeartbeat = registerCurrentWindowHeartbeat();
+    const stopListener = subscribeToIncomingTabTransfers(async (incomingFile, incomingViewMode) => {
+      const loaded = await ensureFileContentLoaded(incomingFile);
+      const uniqueTabId = `tab_xfer_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const tabInstance: FileItem = {
+        ...loaded,
+        tabId: uniqueTabId
+      };
+      setOpenTabs(prev => [...prev, tabInstance]);
+      setActiveFile(tabInstance);
+      setPaneActiveFileIds(prev => [uniqueTabId, prev[1]]);
+      if (incomingViewMode && incomingViewMode !== 'dashboard') {
+        setViewMode(incomingViewMode);
+      } else {
+        setViewMode('preview');
+      }
+    });
+    return () => {
+      stopHeartbeat();
+      stopListener();
+    };
+  }, [ensureFileContentLoaded]);
+
+  useEffect(() => {
+    if (!isSessionLoadedRef.current || isSecondaryWindowRef.current) return; // Prevent overwriting stored session on initial mount or secondary windows!
 
     saveGlobalSession({
       lastActiveFilePath: activeFile ? (activeFile.fullPath || activeFile.path) : undefined,
@@ -269,6 +424,22 @@ export function App() {
   useEffect(() => {
     document.body.setAttribute('data-theme', settings.theme);
   }, [settings.theme]);
+
+  useEffect(() => {
+    const scale = Math.min(150, Math.max(75, settings.uiScale ?? 100));
+    try {
+      localStorage.setItem('notestack_ui_scale_v1', String(scale));
+    } catch {}
+    if (isTauriRuntime()) {
+      getCurrentWebview()
+        .setZoom(scale / 100)
+        .catch(() => {
+          (document.documentElement.style as unknown as { zoom: string }).zoom = `${scale / 100}`;
+        });
+    } else {
+      (document.documentElement.style as unknown as { zoom: string }).zoom = `${scale / 100}`;
+    }
+  }, [settings.uiScale]);
 
   // Real-time live synchronization for file system changes
   useEffect(() => {
@@ -852,6 +1023,15 @@ export function App() {
         e.preventDefault();
         setActivePaneIdx(prev => (prev === 0 ? 1 : 0));
         return;
+      }
+
+      // Ctrl+Shift+N -> Open New noDir Window
+      if (mod && e.shiftKey && !e.altKey && key === 'n') {
+        if (isTauriRuntime()) {
+          e.preventDefault();
+          invoke('create_new_window', {}).catch(() => {});
+          return;
+        }
       }
 
       // Ctrl+Shift+M -> Toggle Maximize Active Pane
@@ -1746,6 +1926,9 @@ export function App() {
             hideDotFolders={settings.hideDotFolders ?? true}
             isCollapsed={!isSidebarVisible}
             onToggleCollapse={() => setIsSidebarVisible(prev => !prev)}
+            onRefreshVault={() => {
+              if (mainDir.path) handleSelectMainDirectory(mainDir.path);
+            }}
           />
           {/* Overlay Sidebar Resizer Handle (only when expanded) */}
           {isSidebarVisible && (
@@ -1810,6 +1993,18 @@ export function App() {
           onReorderTabs={handleReorderTabs}
           splitCount={splitCount}
           onChangeSplitCount={handleChangeSplitCount}
+          onMoveTabToWindow={async (file, target) => {
+            const ok = await sendTabToTargetWindow(target, file, viewMode);
+            if (ok) {
+              handleCloseTab(file.tabId || file.id);
+            }
+          }}
+          onMoveTabToNewWindow={async (file, screenX, screenY) => {
+            const ok = await detachTabToNewWindow(file, viewMode, screenX, screenY);
+            if (ok) {
+              handleCloseTab(file.tabId || file.id);
+            }
+          }}
         />
 
         <div style={{ flex: 1, display: 'flex', position: 'relative', overflow: 'hidden', width: '100%', height: '100%', padding: (splitCount !== 1 && splitCount !== 'single') ? 6 : 0 }}>

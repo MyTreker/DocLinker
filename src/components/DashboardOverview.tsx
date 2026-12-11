@@ -1161,9 +1161,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 gap: 5,
                 padding: '4px 10px',
                 borderRadius: 999,
-                background: viewMode === '2d' ? 'var(--primary)' : 'transparent',
+                background: viewMode === '2d' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                 border: 'none',
-                color: viewMode === '2d' ? '#ffffff' : 'var(--text-muted)',
+                boxShadow: viewMode === '2d' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                color: viewMode === '2d' ? 'var(--text-main)' : 'var(--text-muted)',
                 fontSize: '0.73rem',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -1183,9 +1184,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 gap: 5,
                 padding: '4px 10px',
                 borderRadius: 999,
-                background: (viewMode as string) === 'grid' ? 'var(--primary)' : 'transparent',
+                background: (viewMode as string) === 'grid' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                 border: 'none',
-                color: (viewMode as string) === 'grid' ? '#ffffff' : 'var(--text-muted)',
+                boxShadow: (viewMode as string) === 'grid' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                color: (viewMode as string) === 'grid' ? 'var(--text-main)' : 'var(--text-muted)',
                 fontSize: '0.73rem',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -1205,9 +1207,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
-              background: 'var(--primary)',
-              border: 'none',
-              color: '#ffffff',
+              background: 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))',
+              border: '1px solid color-mix(in srgb, var(--text-main) 18%, transparent)',
+              color: 'var(--text-main)',
               padding: '5px 11px',
               borderRadius: 999,
               fontSize: '0.73rem',
@@ -1547,9 +1549,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: 5,
-                        background: 'var(--primary)',
-                        border: 'none',
-                        color: '#fff',
+                        background: 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))',
+                        border: '1px solid color-mix(in srgb, var(--text-main) 18%, transparent)',
+                        color: 'var(--text-main)',
                         padding: '6px 8px',
                         borderRadius: 8,
                         fontWeight: 600,
@@ -1689,9 +1691,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       gap: 7,
                       padding: '8px 14px',
                       borderRadius: 8,
-                      border: 'none',
-                      background: '#3b82f6',
-                      color: '#fff',
+                      border: '1px solid color-mix(in srgb, var(--text-main) 18%, transparent)',
+                      background: 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))',
+                      color: 'var(--text-main)',
                       fontSize: '0.8rem',
                       fontWeight: 700,
                       cursor: 'pointer'
@@ -1784,7 +1786,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 </div>
 
                 {/* Graph Type Changer Buttons */}
-                <div style={{ display: 'flex', background: 'rgba(2, 6, 23, 0.6)', padding: 4, borderRadius: 10, border: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                <div style={{ display: 'flex', background: 'var(--bg-surface)', padding: 3, borderRadius: 10, border: '1px solid var(--border-color)', gap: 2 }}>
                   <button
                     onClick={() => setSummaryChartType('fileTypes')}
                     style={{
@@ -1793,11 +1795,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       gap: 6,
                       padding: '6px 12px',
                       borderRadius: 6,
-                      background: summaryChartType === 'fileTypes' ? '#3b82f6' : 'transparent',
+                      background: summaryChartType === 'fileTypes' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                       border: 'none',
-                      color: summaryChartType === 'fileTypes' ? '#fff' : '#94a3b8',
+                      boxShadow: summaryChartType === 'fileTypes' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                      color: summaryChartType === 'fileTypes' ? 'var(--text-main)' : 'var(--text-muted)',
                       fontSize: '0.76rem',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
@@ -1813,11 +1816,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       gap: 6,
                       padding: '6px 12px',
                       borderRadius: 6,
-                      background: summaryChartType === 'hubNotes' ? '#3b82f6' : 'transparent',
+                      background: summaryChartType === 'hubNotes' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                       border: 'none',
-                      color: summaryChartType === 'hubNotes' ? '#fff' : '#94a3b8',
+                      boxShadow: summaryChartType === 'hubNotes' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                      color: summaryChartType === 'hubNotes' ? 'var(--text-main)' : 'var(--text-muted)',
                       fontSize: '0.76rem',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
@@ -1833,11 +1837,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       gap: 6,
                       padding: '6px 12px',
                       borderRadius: 6,
-                      background: summaryChartType === 'folders' ? '#3b82f6' : 'transparent',
+                      background: summaryChartType === 'folders' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                       border: 'none',
-                      color: summaryChartType === 'folders' ? '#fff' : '#94a3b8',
+                      boxShadow: summaryChartType === 'folders' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                      color: summaryChartType === 'folders' ? 'var(--text-main)' : 'var(--text-muted)',
                       fontSize: '0.76rem',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
@@ -1853,11 +1858,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       gap: 6,
                       padding: '6px 12px',
                       borderRadius: 6,
-                      background: summaryChartType === 'storage' ? '#3b82f6' : 'transparent',
+                      background: summaryChartType === 'storage' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
                       border: 'none',
-                      color: summaryChartType === 'storage' ? '#fff' : '#94a3b8',
+                      boxShadow: summaryChartType === 'storage' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                      color: summaryChartType === 'storage' ? 'var(--text-main)' : 'var(--text-muted)',
                       fontSize: '0.76rem',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >

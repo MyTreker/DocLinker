@@ -29,6 +29,38 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown", "txt"],
+        "name": "Markdown & Text Document",
+        "description": "Markdown or Text Document",
+        "role": "Editor"
+      },
+      {
+        "ext": ["pdf"],
+        "name": "PDF Document",
+        "description": "Portable Document Format",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["docx", "doc", "xlsx", "xls", "xlsm", "xlsb", "ods", "csv", "pptx", "ppt", "ppsx", "pps", "odp"],
+        "name": "Office & Spreadsheet Document",
+        "description": "Word, Excel, PowerPoint, or CSV Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["ipynb", "yt", "ytvd", "ytpy", "py", "js", "ts", "json", "html", "css", "rs", "java", "cpp", "c", "sql", "xml", "yaml"],
+        "name": "Notebook & Code File",
+        "description": "Jupyter Notebook, YouTube Note, or Source Code File",
+        "role": "Editor"
+      },
+      {
+        "ext": ["png", "jpg", "jpeg", "gif", "svg", "webp", "mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "flac", "m4a", "aac"],
+        "name": "Media File",
+        "description": "Image, Video, or Audio File",
+        "role": "Viewer"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

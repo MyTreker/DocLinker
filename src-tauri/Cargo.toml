@@ -50,6 +50,7 @@ deckcraft-model = { path = "vendor/deckcraft/crates/model" }
 deckcraft-pptx = { path = "vendor/deckcraft/crates/pptx" }
 deckcraft-ppt = { path = "vendor/deckcraft/crates/ppt" }
 deckcraft-render = { path = "vendor/deckcraft/crates/render" }
+drag = "2.1.1"
 
 [patch."https://github.com/storytold/craft-libs"]
 craft-proof = { path = "vendor/craft-libs/crates/proof" }

@@ -17,15 +17,18 @@ import {
   Square,
   Pin,
   Copy,
-  ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  Check,
-  Search,
   CopyCheck,
-  FileCode
+  FileCode,
+  ExternalLink
 } from 'lucide-react';
 import type { FileItem, SplitLayoutMode } from '../types';
+import {
+  findTargetWindowAtPoint,
+  getOtherRegisteredWindows,
+  type RegisteredWindowEntry
+} from '../utils/windowTabs';
+import { isTauriRuntime } from '../utils/craftViewers';
 
 interface TabBarProps {
   openTabs: FileItem[];
@@ -43,6 +46,8 @@ interface TabBarProps {
   onReorderTabs?: (reorderedTabs: FileItem[]) => void;
   splitCount?: SplitLayoutMode;
   onChangeSplitCount?: (count: SplitLayoutMode) => void;
+  onMoveTabToWindow?: (file: FileItem, target: { label?: string; instanceId?: string; title: string }) => void;
+  onMoveTabToNewWindow?: (file: FileItem, screenX?: number, screenY?: number) => void;
 }
 
 interface ContextMenuState {
@@ -70,42 +75,43 @@ export const TabBar: React.FC<TabBarProps> = ({
   onNewNoteClick,
   onReorderTabs,
   splitCount = 1,
-  onChangeSplitCount
+  onChangeSplitCount,
+  onMoveTabToWindow,
+  onMoveTabToNewWindow
 }) => {
   // 60 FPS Chrome Pointer-Event Dragging Physics State
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [dragDeltaX, setDragDeltaX] = useState<number>(0);
   const [targetIdx, setTargetIdx] = useState<number | null>(null);
+  const [dragOutInfo, setDragOutInfo] = useState<{
+    active: boolean;
+    clientX: number;
+    clientY: number;
+    file: FileItem;
+  } | null>(null);
+  const [otherWindows, setOtherWindows] = useState<RegisteredWindowEntry[]>([]);
 
-  // Context Menu & Quick Tab Switcher State
+  // Context Menu State
   const menuRef = useRef<HTMLDivElement>(null);
-  const switcherRef = useRef<HTMLDivElement>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [copiedPath, setCopiedPath] = useState<boolean>(false);
-  const [showTabSwitcher, setShowTabSwitcher] = useState<boolean>(false);
-  const [tabFilter, setTabFilter] = useState<string>('');
 
   const startMouseXRef = useRef<number>(0);
+  const tabBarRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const activeTabRef = useRef<HTMLDivElement>(null);
 
-  // Close context menu / tab switcher on outside click or Esc key
+  // Close context menu on outside click or Esc key
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (contextMenu && !target.closest('.tab-context-menu')) {
         setContextMenu(null);
       }
-      if (showTabSwitcher && switcherRef.current && !switcherRef.current.contains(target)) {
-        setShowTabSwitcher(false);
-        setTabFilter('');
-      }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setContextMenu(null);
-        setShowTabSwitcher(false);
-        setTabFilter('');
       }
     };
     window.addEventListener('click', handleOutside);
@@ -116,7 +122,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       window.removeEventListener('contextmenu', handleOutside);
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [contextMenu, showTabSwitcher]);
+  }, [contextMenu]);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -147,7 +153,7 @@ export const TabBar: React.FC<TabBarProps> = ({
     if (type === 'pptx' || ['pptx', 'ppt'].includes(ext)) return <File size={14} style={{ color: '#f97316' }} />;
     if (type === 'docx' || ['docx', 'doc'].includes(ext)) return <File size={14} style={{ color: '#38bdf8' }} />;
     if (type === 'code') return <Code size={14} style={{ color: '#4ade80' }} />;
-    if (type === 'csv' || ext === 'csv') return <FileSpreadsheet size={14} style={{ color: '#34d399' }} />;
+    if (type === 'csv' || type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes(ext)) return <FileSpreadsheet size={14} style={{ color: '#34d399' }} />;
     if (type === 'image' || ['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) return <ImageIcon size={14} style={{ color: '#f59e0b' }} />;
     if (type === 'video' || ['mp4', 'webm', 'mov'].includes(ext)) return <VideoIcon size={14} style={{ color: '#c084fc' }} />;
     if (type === 'audio' || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba'].includes(ext)) return <MusicIcon size={14} style={{ color: '#ec4899' }} />;
@@ -174,6 +180,27 @@ export const TabBar: React.FC<TabBarProps> = ({
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (draggingIdx === null) return;
 
+    const barRect = tabBarRef.current?.getBoundingClientRect();
+    const isOutVertically = barRect
+      ? e.clientY < barRect.top - 28 || e.clientY > barRect.bottom + 38
+      : false;
+    const isOutHorizontally = e.clientX < 0 || e.clientX > window.innerWidth;
+    const draggedTab = openTabs[draggingIdx];
+
+    if ((isOutVertically || isOutHorizontally) && draggedTab && (onMoveTabToWindow || onMoveTabToNewWindow)) {
+      setDragOutInfo({
+        active: true,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        file: draggedTab
+      });
+      return;
+    }
+
+    if (dragOutInfo?.active) {
+      setDragOutInfo(null);
+    }
+
     const deltaX = e.clientX - startMouseXRef.current;
     setDragDeltaX(deltaX);
 
@@ -185,13 +212,33 @@ export const TabBar: React.FC<TabBarProps> = ({
     }
   };
 
-  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+  const handlePointerUp = async (e: PointerEvent<HTMLDivElement>) => {
     if (draggingIdx === null) return;
 
     const target = e.currentTarget as HTMLElement;
     try {
       target.releasePointerCapture(e.pointerId);
     } catch (err) {}
+
+    const activeDragOut = dragOutInfo;
+    setDragOutInfo(null);
+
+    if (activeDragOut?.active) {
+      const draggedFile = activeDragOut.file;
+      const screenX = e.screenX;
+      const screenY = e.screenY;
+      setDraggingIdx(null);
+      setTargetIdx(null);
+      setDragDeltaX(0);
+
+      const targetWin = await findTargetWindowAtPoint(screenX, screenY);
+      if (targetWin && onMoveTabToWindow) {
+        onMoveTabToWindow(draggedFile, targetWin);
+      } else if (isTauriRuntime() && onMoveTabToNewWindow) {
+        onMoveTabToNewWindow(draggedFile, screenX, screenY);
+      }
+      return;
+    }
 
     if (targetIdx !== null && draggingIdx !== targetIdx && onReorderTabs) {
       const updated = [...openTabs];
@@ -208,6 +255,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   const handleContextMenu = (e: React.MouseEvent, file: FileItem) => {
     e.preventDefault();
     e.stopPropagation();
+    setOtherWindows(getOtherRegisteredWindows());
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -229,19 +277,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   const pinnedTabs = openTabs.filter(t => t.isPinned);
   const standardTabs = openTabs.filter(t => !t.isPinned);
 
-  const stepTab = (dir: -1 | 1) => {
-    if (openTabs.length === 0) return;
-    const currentIdx = openTabs.findIndex(t => (t.tabId || t.id) === activeTabKey);
-    if (isDashboardActive || currentIdx < 0) {
-      onSelectTab(openTabs[dir === -1 ? openTabs.length - 1 : 0]);
-    } else {
-      const nextIdx = (currentIdx + dir + openTabs.length) % openTabs.length;
-      onSelectTab(openTabs[nextIdx]);
-    }
-  };
-
   return (
-    <div className="browser-tab-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
+    <div ref={tabBarRef} className="browser-tab-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
       
       {/* Main Tab Container (supports horizontal mouse-wheel scrolling) */}
       <div
@@ -393,128 +430,6 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       {/* Tab Control Actions (Right Side) */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, paddingRight: 8, flexShrink: 0 }}>
-
-        {/* Prev / Next Tab Navigation */}
-        {openTabs.length > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => stepTab(-1)}
-              style={{ width: 22, height: 22 }}
-              title="Previous Tab (Ctrl+Shift+Tab / Ctrl+PageUp)"
-            >
-              <ChevronLeft size={13} />
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => stepTab(1)}
-              style={{ width: 22, height: 22 }}
-              title="Next Tab (Ctrl+Tab / Ctrl+PageDown)"
-            >
-              <ChevronRight size={13} />
-            </button>
-          </div>
-        )}
-
-        {/* Quick Open-Tabs Switcher Dropdown */}
-        {openTabs.length > 0 && (
-          <div ref={switcherRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="close-all-tabs-btn"
-              onClick={() => setShowTabSwitcher(prev => !prev)}
-              title="Switch Open Tab"
-              style={{ gap: 4, padding: '2px 7px' }}
-            >
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.7rem' }}>{openTabs.length}</span>
-              <ChevronDown size={11} />
-            </button>
-
-            {showTabSwitcher && (
-              <div
-                className="minimal-context-menu"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  right: 0,
-                  width: 248,
-                  maxHeight: 320,
-                  zIndex: 99999
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 7px', borderBottom: '1px solid var(--border-color)', marginBottom: 4 }}>
-                  <Search size={12} style={{ color: 'var(--text-dim)' }} />
-                  <input
-                    type="text"
-                    placeholder="Filter open tabs..."
-                    value={tabFilter}
-                    onChange={(e) => setTabFilter(e.target.value)}
-                    autoFocus
-                    style={{
-                      flex: 1,
-                      border: 'none',
-                      outline: 'none',
-                      background: 'transparent',
-                      color: 'var(--text-main)',
-                      fontSize: '0.74rem'
-                    }}
-                  />
-                </div>
-                <div style={{ overflowY: 'auto', maxHeight: 260, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  <button
-                    type="button"
-                    className={`minimal-menu-item${isDashboardActive ? ' accent' : ''}`}
-                    onClick={() => {
-                      onGoToDashboard();
-                      setShowTabSwitcher(false);
-                      setTabFilter('');
-                    }}
-                  >
-                    <LayoutDashboard size={12} />
-                    <span className="menu-label">Dashboard</span>
-                    {isDashboardActive && <Check size={12} />}
-                  </button>
-                  <div className="minimal-menu-divider" />
-                  {openTabs
-                    .filter(t => !tabFilter.trim() || t.name.toLowerCase().includes(tabFilter.toLowerCase()))
-                    .map((t) => {
-                      const k = t.tabId || t.id;
-                      const current = !isDashboardActive && activeTabKey === k;
-                      return (
-                        <div
-                          key={k}
-                          className={`minimal-menu-item${current ? ' accent' : ''}`}
-                          onClick={() => {
-                            onSelectTab(t);
-                            setShowTabSwitcher(false);
-                            setTabFilter('');
-                          }}
-                        >
-                          {getFileIcon(t.type, t.name)}
-                          <span className="menu-label">{t.name}</span>
-                          {current && <Check size={12} />}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onCloseTab(k, e);
-                            }}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 2, display: 'flex' }}
-                            title="Close Tab"
-                          >
-                            <X size={11} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
         
         {/* Clean Close All Tabs Action Button */}
         {onCloseAllTabs && openTabs.length > 0 && (
@@ -679,6 +594,44 @@ export const TabBar: React.FC<TabBarProps> = ({
             <span className="menu-label">Focus Active Tab</span>
           </button>
 
+          {/* Move Tab to Another Window / New Window */}
+          {(otherWindows.length > 0 || (isTauriRuntime() && onMoveTabToNewWindow)) && (
+            <>
+              <div className="minimal-menu-divider" />
+              {onMoveTabToWindow && otherWindows.map((win, idx) => (
+                <button
+                  key={win.instanceId}
+                  className="minimal-menu-item"
+                  onClick={() => {
+                    onMoveTabToWindow(contextMenu.file, {
+                      label: win.label,
+                      instanceId: win.instanceId,
+                      title: win.title
+                    });
+                    setContextMenu(null);
+                  }}
+                >
+                  <ExternalLink size={14} />
+                  <span className="menu-label">
+                    {otherWindows.length === 1 ? 'Move to Other Window' : `Move to Window #${idx + 1}`}
+                  </span>
+                </button>
+              ))}
+              {isTauriRuntime() && onMoveTabToNewWindow && (
+                <button
+                  className="minimal-menu-item"
+                  onClick={() => {
+                    onMoveTabToNewWindow(contextMenu.file);
+                    setContextMenu(null);
+                  }}
+                >
+                  <ExternalLink size={14} />
+                  <span className="menu-label">Move Tab to New Window</span>
+                </button>
+              )}
+            </>
+          )}
+
           <div className="minimal-menu-divider" />
 
           {/* Copy File Path */}
@@ -697,6 +650,35 @@ export const TabBar: React.FC<TabBarProps> = ({
             {copiedPath ? <CopyCheck size={14} style={{ color: '#4ade80' }} /> : <Copy size={14} />}
             <span className="menu-label">{copiedPath ? 'Path Copied!' : 'Copy File Path'}</span>
           </button>
+        </div>,
+        document.body
+      )}
+
+      {dragOutInfo?.active && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            left: Math.min(window.innerWidth - 220, Math.max(12, dragOutInfo.clientX + 12)),
+            top: Math.min(window.innerHeight - 48, Math.max(12, dragOutInfo.clientY + 12)),
+            zIndex: 99999,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '6px 12px',
+            borderRadius: 8,
+            background: 'var(--bg-surface-elevated)',
+            border: '1px solid var(--border-color)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+            color: 'var(--text-main)',
+            fontSize: '0.76rem',
+            fontWeight: 500
+          }}
+        >
+          <ExternalLink size={13} />
+          <span style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Move {dragOutInfo.file.name}
+          </span>
         </div>,
         document.body
       )}

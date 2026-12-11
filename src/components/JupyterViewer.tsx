@@ -10,7 +10,6 @@ import {
   X,
   ChevronDown,
   ChevronRight,
-  Download,
   FileCode,
   FileText,
   Eraser,
@@ -20,7 +19,9 @@ import {
   Loader2,
   Code2,
   Save,
-  RotateCcw
+  RotateCcw,
+  Copy,
+  AlertCircle
 } from 'lucide-react';
 import katex from 'katex';
 import type { FileItem, JupyterNotebookData, JupyterCell, JupyterCellOutput } from '../types';
@@ -29,7 +30,6 @@ import {
   serializeNotebook,
   normalizeCellSource,
   ansiToHtml,
-  exportNotebookToMarkdown,
   generateCellId
 } from '../utils/jupyterUtils';
 import { executeNotebookCell, restartPythonKernel } from '../utils/jupyterRunner';
@@ -259,6 +259,22 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
     commitChange({ ...notebook, cells });
   };
 
+  const handleDuplicateCell = (idx: number) => {
+    const src = notebook.cells[idx];
+    if (!src) return;
+    const newId = generateCellId();
+    const copy: JupyterCell = {
+      ...src,
+      id: newId,
+      execution_count: src.cell_type === 'code' ? null : undefined,
+      outputs: src.cell_type === 'code' ? [] : undefined
+    };
+    const cells = [...notebook.cells];
+    cells.splice(idx + 1, 0, copy);
+    commitChange({ ...notebook, cells });
+    setActiveCellId(newId);
+  };
+
   const handleToggleCellType = (cellId: string) => {
     const updatedCells = notebook.cells.map((c) => {
       if (c.id !== cellId) return c;
@@ -286,39 +302,6 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
     );
     setCellDurations({});
     commitChange({ ...notebook, cells: updatedCells });
-  };
-
-  const handleExportMd = () => {
-    const md = exportNotebookToMarkdown(notebook);
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name.replace(/\.ipynb$/i, '') + '.md';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleExportPy = () => {
-    const py = notebook.cells
-      .map((c) => {
-        const src = normalizeCellSource(c.source);
-        if (c.cell_type === 'markdown') {
-          return src
-            .split('\n')
-            .map((l) => `# ${l}`)
-            .join('\n');
-        }
-        return `# %%\n${src}`;
-      })
-      .join('\n\n');
-    const blob = new Blob([py], { type: 'text/x-python;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name.replace(/\.ipynb$/i, '') + '.py';
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const filteredCells = useMemo(() => {
@@ -356,16 +339,16 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
         </div>
 
         <div className="jnb-toolbar-actions">
-          <button type="button" className="jnb-btn" onClick={() => handleAddCell('code')} title="Add Code Cell">
-            <Plus size={13} />
-            <span>Code</span>
-          </button>
-          <button type="button" className="jnb-btn" onClick={() => handleAddCell('markdown')} title="Add Text (Markdown) Cell">
-            <Plus size={13} />
-            <span>Text</span>
-          </button>
-
-          <div className="jnb-sep" />
+          <div className="jnb-segmented-group">
+            <button type="button" className="jnb-btn" onClick={() => handleAddCell('code')} title="Add Code Cell">
+              <Plus size={13} />
+              <span>Code</span>
+            </button>
+            <button type="button" className="jnb-btn" onClick={() => handleAddCell('markdown')} title="Add Text (Markdown) Cell">
+              <Plus size={13} />
+              <span>Text</span>
+            </button>
+          </div>
 
           <button
             type="button"
@@ -395,14 +378,6 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
             title="Filter Cells"
           >
             <Search size={13} />
-          </button>
-          <button type="button" className="jnb-btn" onClick={handleExportPy} title="Export as Python (.py)">
-            <Code2 size={13} />
-            <span>.py</span>
-          </button>
-          <button type="button" className="jnb-btn" onClick={handleExportMd} title="Export as Markdown (.md)">
-            <Download size={13} />
-            <span>.md</span>
           </button>
         </div>
       </header>
@@ -459,133 +434,146 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
             const isEditingMd = Boolean(editingMdIds[cellId]);
             const outputs = cell.outputs || [];
             const isOutCollapsed = Boolean(collapsedOutputs[cellId]);
+            const hasError = outputs.some((o) => o.output_type === 'error');
             const duration = cellDurations[cellId];
+            const realIdx = notebook.cells.findIndex((c) => c.id === cellId);
+            const insertIndex = realIdx >= 0 ? realIdx : idx;
 
             return (
-              <div
-                key={cellId}
-                className={`jnb-cell${isActive ? ' active' : ''}${cell.cell_type === 'markdown' ? ' is-md' : ' is-code'}`}
-                onClick={() => setActiveCellId(cellId)}
-              >
-                {/* Floating Cell Action Toolbar */}
-                <div className="jnb-cell-actions">
-                  {cell.cell_type === 'code' ? (
-                    <button
-                      type="button"
-                      className="jnb-icon-btn run"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRunCell(cellId, false);
-                      }}
-                      title="Run Cell (Ctrl+Enter)"
-                    >
-                      {isRunning ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="jnb-icon-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingMdIds((p) => ({ ...p, [cellId]: !isEditingMd }));
-                      }}
-                      title={isEditingMd ? 'Preview Markdown' : 'Edit Markdown'}
-                    >
-                      {isEditingMd ? <Check size={12} /> : <Edit3 size={12} />}
-                    </button>
-                  )}
+              <React.Fragment key={cellId}>
+                <div
+                  className={`jnb-cell${isActive ? ' active' : ''}${cell.cell_type === 'markdown' ? ' is-md' : ' is-code'}${isRunning ? ' is-running' : ''}${hasError ? ' has-error' : ''}`}
+                  onClick={() => setActiveCellId(cellId)}
+                >
+                  {/* Integrated Cell Header Strip */}
+                  <div className="jnb-cell-header">
+                    <div className="jnb-cell-meta">
+                      {cell.cell_type === 'code' ? (
+                        <>
+                          <button
+                            type="button"
+                            className={`jnb-run-gutter-btn${isRunning ? ' running' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRunCell(cellId, false);
+                            }}
+                            title="Run cell (Shift+Enter)"
+                          >
+                            {isRunning ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
+                          </button>
+                          <span className="jnb-exec-count">
+                            {isRunning ? 'Running…' : `In [${cell.execution_count ?? ' '}]`}
+                          </span>
+                          {duration !== undefined && (
+                            <span className="jnb-duration">{duration}ms</span>
+                          )}
+                          {hasError && (
+                            <span className="jnb-cell-error-pill">
+                              <AlertCircle size={10} /> Error
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="jnb-md-badge">Markdown</span>
+                      )}
+                      {isActive && <span className="jnb-active-pill">Selected</span>}
+                    </div>
 
-                  <button
-                    type="button"
-                    className="jnb-icon-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleCellType(cellId);
-                    }}
-                    title={cell.cell_type === 'code' ? 'Convert to Markdown' : 'Convert to Code'}
-                  >
-                    {cell.cell_type === 'code' ? <FileText size={12} /> : <Code2 size={12} />}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="jnb-icon-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleMoveCell(idx, -1);
-                    }}
-                    disabled={idx === 0}
-                    title="Move Cell Up"
-                  >
-                    <ArrowUp size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className="jnb-icon-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleMoveCell(idx, 1);
-                    }}
-                    disabled={idx === filteredCells.length - 1}
-                    title="Move Cell Down"
-                  >
-                    <ArrowDown size={12} />
-                  </button>
-
-                  {cell.cell_type === 'code' && outputs.length > 0 && (
-                    <button
-                      type="button"
-                      className="jnb-icon-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleClearCellOutput(cellId);
-                      }}
-                      title="Clear Output"
-                    >
-                      <Eraser size={12} />
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    className="jnb-icon-btn danger"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteCell(cellId);
-                    }}
-                    title="Delete Cell"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-
-                {/* Cell Input Row */}
-                <div className="jnb-cell-row">
-                  <div className="jnb-gutter">
-                    {cell.cell_type === 'code' ? (
-                      <>
+                    <div className="jnb-cell-actions">
+                      {cell.cell_type === 'markdown' && (
                         <button
                           type="button"
-                          className={`jnb-run-gutter-btn${isRunning ? ' running' : ''}`}
+                          className="jnb-icon-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleRunCell(cellId, false);
+                            setEditingMdIds((p) => ({ ...p, [cellId]: !isEditingMd }));
                           }}
-                          title="Run cell (Shift+Enter)"
+                          title={isEditingMd ? 'Preview Markdown' : 'Edit Markdown'}
                         >
-                          {isRunning ? <Loader2 size={12} className="spin" /> : <Play size={11} />}
+                          {isEditingMd ? <Check size={12} /> : <Edit3 size={12} />}
                         </button>
-                        <span className="jnb-exec-count">[{cell.execution_count ?? ' '}]</span>
-                      </>
-                    ) : (
-                      <span className="jnb-md-badge">MD</span>
-                    )}
-                    {duration !== undefined && cell.cell_type === 'code' && (
-                      <span className="jnb-duration">{duration}ms</span>
-                    )}
+                      )}
+
+                      <button
+                        type="button"
+                        className="jnb-icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDuplicateCell(insertIndex);
+                        }}
+                        title="Duplicate Cell"
+                      >
+                        <Copy size={12} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="jnb-icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleCellType(cellId);
+                        }}
+                        title={cell.cell_type === 'code' ? 'Convert to Markdown' : 'Convert to Code'}
+                      >
+                        {cell.cell_type === 'code' ? <FileText size={12} /> : <Code2 size={12} />}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="jnb-icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveCell(insertIndex, -1);
+                        }}
+                        disabled={insertIndex === 0}
+                        title="Move Cell Up"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="jnb-icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveCell(insertIndex, 1);
+                        }}
+                        disabled={insertIndex === notebook.cells.length - 1}
+                        title="Move Cell Down"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+
+                      {cell.cell_type === 'code' && outputs.length > 0 && (
+                        <button
+                          type="button"
+                          className="jnb-icon-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleClearCellOutput(cellId);
+                          }}
+                          title="Clear Output"
+                        >
+                          <Eraser size={12} />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="jnb-icon-btn danger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteCell(cellId);
+                        }}
+                        title="Delete Cell"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="jnb-cell-body">
+                  {/* Cell Input Row */}
+                  <div className="jnb-cell-row">
+                    <div className="jnb-cell-body">
                     {cell.cell_type === 'code' ? (
                       <div className="jnb-editor-box">
                         <JupyterCodeCellEditor
@@ -670,32 +658,49 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
                   </div>
                 )}
 
-                {/* Subtle Insert-Below Trigger */}
-                <div className="jnb-insert-divider">
-                  <button
-                    type="button"
-                    className="jnb-insert-pill"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAddCell('code', idx + 1);
-                    }}
-                  >
-                    + Code
-                  </button>
-                  <button
-                    type="button"
-                    className="jnb-insert-pill"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAddCell('markdown', idx + 1);
-                    }}
-                  >
-                    + Text
-                  </button>
                 </div>
-              </div>
+
+                {/* Subtle Insert-Below Trigger */}
+                {!searchQuery && (
+                  <div className="jnb-insert-divider">
+                    <div className="jnb-insert-pills">
+                      <button
+                        type="button"
+                        className="jnb-insert-pill"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddCell('code', insertIndex + 1);
+                        }}
+                      >
+                        <Plus size={11} /> Code
+                      </button>
+                      <button
+                        type="button"
+                        className="jnb-insert-pill"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddCell('markdown', insertIndex + 1);
+                        }}
+                      >
+                        <Plus size={11} /> Text
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </React.Fragment>
             );
           })
+        )}
+
+        {filteredCells.length > 0 && (
+          <div className="jnb-bottom-add">
+            <button type="button" className="jnb-btn" onClick={() => handleAddCell('code')}>
+              <Plus size={13} /> Code
+            </button>
+            <button type="button" className="jnb-btn" onClick={() => handleAddCell('markdown')}>
+              <Plus size={13} /> Text
+            </button>
+          </div>
         )}
       </div>
 
@@ -712,23 +717,71 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
   );
 };
 
+const JupyterErrorCard: React.FC<{ output: JupyterCellOutput }> = ({ output }) => {
+  const [showTraceback, setShowTraceback] = useState<boolean>(true);
+  const [copiedErr, setCopiedErr] = useState<boolean>(false);
+  const ename = output.ename || 'Error';
+  const evalue = output.evalue || '';
+  const tb = output.traceback && output.traceback.length > 0
+    ? output.traceback.join('\n')
+    : `${ename}${evalue ? `: ${evalue}` : ''}`;
+
+  const handleCopyError = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const plainTb = tb.replace(/\x1b\[[0-9;]*m/g, '');
+    navigator.clipboard.writeText(plainTb).catch(() => {});
+    setCopiedErr(true);
+    setTimeout(() => setCopiedErr(false), 1200);
+  };
+
+  return (
+    <div className="jnb-out-error">
+      <div className="jnb-out-error-header">
+        <div className="jnb-out-error-heading">
+          <AlertCircle size={14} className="jnb-out-error-icon" />
+          <span className="jnb-out-error-badge">{ename}</span>
+          {evalue && <span className="jnb-out-error-msg">{evalue}</span>}
+        </div>
+        <div className="jnb-out-error-actions">
+          <button
+            type="button"
+            className="jnb-out-error-btn"
+            onClick={handleCopyError}
+            title="Copy error & traceback"
+          >
+            {copiedErr ? <Check size={11} /> : <Copy size={11} />}
+            <span>{copiedErr ? 'Copied' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
+            className="jnb-out-error-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowTraceback((p) => !p);
+            }}
+            title={showTraceback ? 'Hide traceback' : 'Show traceback'}
+          >
+            {showTraceback ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            <span>{showTraceback ? 'Hide' : 'Details'}</span>
+          </button>
+        </div>
+      </div>
+      {showTraceback && (
+        <div className="jnb-out-error-body">
+          <pre className="jnb-out-pre" dangerouslySetInnerHTML={{ __html: ansiToHtml(tb) }} />
+        </div>
+      )}
+    </div>
+  );
+};
+
 /* ────────────────── Rich Output Renderer ────────────────── */
 const JupyterOutputRenderer: React.FC<{
   output: JupyterCellOutput;
   onZoomImage: (src: string) => void;
 }> = ({ output, onZoomImage }) => {
   if (output.output_type === 'error') {
-    const tb = output.traceback && output.traceback.length > 0
-      ? output.traceback.join('\n')
-      : `${output.ename || 'Error'}: ${output.evalue || ''}`;
-    return (
-      <div className="jnb-out-error">
-        <div className="jnb-out-error-title">
-          {output.ename || 'Error'}: {output.evalue || ''}
-        </div>
-        <pre className="jnb-out-pre" dangerouslySetInnerHTML={{ __html: ansiToHtml(tb) }} />
-      </div>
-    );
+    return <JupyterErrorCard output={output} />;
   }
 
   if (output.output_type === 'stream') {
