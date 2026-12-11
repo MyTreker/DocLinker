@@ -21,25 +21,31 @@
   - Drop files or folders from anywhere onto any subfolder, the vault header pill, or any blank space in the **Open Directory** area to copy them directly into the target folder or main vault root.
   - **Spring-Loaded Auto-Expand & Restore**: Hovering over a collapsed folder during a drag automatically expands it; moving away or cancelling without dropping automatically restores auto-opened folders to their pre-drag state.
 - **Open with noDir (File Explorer Integration)**:
-  - Registered Windows file associations (`bundle.fileAssociations` in `tauri.conf.json`) for Markdown, PDF, Office/Spreadsheets, Notebooks, YouTube Notes, Code, and Media files so any file opened from Windows File Explorer launches directly into a `noDir` tab (inside or outside an open vault).
+  - Registered Windows file associations (`bundle.fileAssociations` in `tauri.conf.json`) for Markdown, PDF, Office/Spreadsheets, Notebooks, YouTube Notes, Code, and Media files so any file opened from Windows File Explorer launches directly into a `noDir` tab (with clean `noDir` header and collapsed sidebar when opened standalone).
 - **Open in File Explorer Context Action**: Context menu option on folders, files, and blank sidebar space to open the corresponding directory directly in Windows File Explorer.
 
 ### 2. Minimalist Monochrome UI & Navigation Refinements
 - **Monochrome Active Indicators & Toggles**: Unified active file highlights in the sidebar and mode toggles across the **Markdown Viewer** (**Preview / Split / Edit / Sync**), **Dashboard** (**Graph / Summary**, **+ New**, **Summary Analytics**), and viewer toolbars using theme-aware neutral high-contrast styling.
 - **Spreadsheet Icons**: Added `FileSpreadsheet` icons across the sidebar, tab bar, and quick search for `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, and `.tsv` files.
+- **Multi-Window Tab Dragging & Blank New Windows**:
+  - Drag or move open tabs between separate `noDir` windows just like a browser, or detach tabs into new windows; opening a new window starts clean with no pre-populated tabs.
+- **Global App UI Scale (75%–150%)**:
+  - Added a UI scale setting in **Settings** (`100%` default) to resize icons and text proportionally across the entire application.
+- **Theme-Matched Scrollbars**:
+  - Styled scrollbars across Excel/CSV tables, Markdown code blocks, and panels to match the active light/dark theme.
 - **Streamlined Tab Bar & Quick Search**: Drag-and-drop tab reordering, split panes, `+` tab quick search with recently opened files (`Ctrl+K`), and keyboard tab switching (`Ctrl+1..9`).
 - **Dynamic Sidebar Search**: Live search automatically expands matching folders and restores collapsed state when cleared.
 
 ### 3. Document, Spreadsheet, Notebook & Code Viewers
 - **Markdown Viewer & Split Editor (`.md`, `.markdown`, `.txt`)**:
-  - **Preview**, **Split** (resizable + synchronized scroll), and **Edit** modes with manual save (`Ctrl+S`) and undo/redo history.
+  - Opens in **Preview** mode by default, with **Split** (resizable + synchronized scroll) and **Edit** modes, manual save (`Ctrl+S`), and undo/redo history.
   - GitHub-style Markdown rendering with **KaTeX** math, **Mermaid** diagrams, **Outline (TOC)** sidebar, font size stepper, reading-time/word/line/character footer stats, and **100% offline Read Aloud (TTS)** with active paragraph highlighting.
 - **Code Editor & Integrated Terminal**:
   - CodeMirror 6 multi-language editor with customizable themes, font size, tab size, word wrap, and an integrated desktop shell terminal (`run_ide_command`).
 - **Jupyter Notebooks (`.ipynb`)**:
-  - Minimal Colab-style notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`).
+  - Redesigned notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`), featuring dark-theme code cells across both light and dark app themes, clear active cell and error indicators, and a streamlined toolbar.
 - **Native Rust Document & Spreadsheet Engines**:
-  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with per-file position memory.
+  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with a clean header and per-file position memory.
   - **Word (`.docx`, `.doc`)**: Native `wordcraft` page layout & rasterizer (`DocxViewer`).
   - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp`)**: Native `deckcraft` slide viewer (`PptxViewer`).
   - **Excel & CSV (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)**: Interactive Rust-parsed table viewers (`XlsxViewer`, `CsvViewer`).
