@@ -61,25 +61,41 @@ const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
     if (!isVisible) return;
     let cancelled = false;
     let createdUrl: string | null = null;
-    setImgUrl(null);
     setRenderErr(null);
 
-    renderDocxPageCraft(filePath, page.index, 1.5, paperTheme)
-      .then((pngBytes) => {
-        if (cancelled) return;
-        const blob = new Blob([pngBytes.slice().buffer], { type: 'image/png' });
-        createdUrl = URL.createObjectURL(blob);
-        setImgUrl(createdUrl);
-      })
-      .catch((err) => {
-        if (!cancelled) setRenderErr(String(err));
-      });
+    const pixelRatio = Math.min(2, window.devicePixelRatio || 1.25);
+    const renderScale = Math.min(4.5, Math.max(1.5, 1.3333 * (zoom / 100) * pixelRatio));
+
+    const timer = setTimeout(() => {
+      renderDocxPageCraft(filePath, page.index, renderScale, paperTheme)
+        .then((pngBytes) => {
+          if (cancelled) return;
+          const blob = new Blob([pngBytes.slice().buffer], { type: 'image/png' });
+          createdUrl = URL.createObjectURL(blob);
+          setImgUrl((prevUrl) => {
+            if (prevUrl) URL.revokeObjectURL(prevUrl);
+            return createdUrl;
+          });
+        })
+        .catch((err) => {
+          if (!cancelled) setRenderErr(String(err));
+        });
+    }, 100);
 
     return () => {
       cancelled = true;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
+      clearTimeout(timer);
     };
-  }, [filePath, page.index, paperTheme, isVisible]);
+  }, [filePath, page.index, paperTheme, isVisible, zoom]);
+
+  useEffect(() => {
+    return () => {
+      setImgUrl((prevUrl) => {
+        if (prevUrl) URL.revokeObjectURL(prevUrl);
+        return null;
+      });
+    };
+  }, []);
 
   const widthPx = Math.round((page.width || 612) * 1.3333 * (zoom / 100));
   const aspectRatio = (page.height || 792) / (page.width || 612);

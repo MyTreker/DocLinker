@@ -45,7 +45,8 @@ interface TabBarProps {
   onNewNoteClick: () => void;
   onReorderTabs?: (reorderedTabs: FileItem[]) => void;
   splitCount?: SplitLayoutMode;
-  onChangeSplitCount?: (count: SplitLayoutMode) => void;
+  paneTabIds?: [string | null, string | null];
+  onChangeSplitCount?: (count: SplitLayoutMode, rightTabKey?: string) => void;
   onMoveTabToWindow?: (file: FileItem, target: { label?: string; instanceId?: string; title: string }) => void;
   onMoveTabToNewWindow?: (file: FileItem, screenX?: number, screenY?: number) => void;
 }
@@ -74,7 +75,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   isDashboardActive,
   onNewNoteClick,
   onReorderTabs,
-  splitCount = 1,
+  splitCount = 'single',
+  paneTabIds,
   onChangeSplitCount,
   onMoveTabToWindow,
   onMoveTabToNewWindow
@@ -403,6 +405,29 @@ export const TabBar: React.FC<TabBarProps> = ({
               )}
               <span className="tab-icon">{getFileIcon(file.type, file.name)}</span>
               <span className="tab-title" title={fullPathTooltip}>{displayTitle}</span>
+              {splitCount === 'split' && paneTabIds && (() => {
+                const inLeft = paneTabIds[0] === tabKey;
+                const inRight = paneTabIds[1] === tabKey;
+                if (!inLeft && !inRight) return null;
+                return (
+                  <span
+                    style={{
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      padding: '2px 4px',
+                      borderRadius: 4,
+                      background: 'var(--bg-surface-elevated)',
+                      color: 'var(--text-secondary)',
+                      border: '1px solid var(--border-color)',
+                      flexShrink: 0,
+                    }}
+                    title={inLeft && inRight ? 'Open in Left & Right panes' : inLeft ? 'Left Pane' : 'Right Pane'}
+                  >
+                    {inLeft && inRight ? 'L·R' : inLeft ? 'L' : 'R'}
+                  </span>
+                );
+              })()}
               <button
                 className="tab-close-btn"
                 onClick={(e) => {
@@ -458,23 +483,29 @@ export const TabBar: React.FC<TabBarProps> = ({
             }}
           >
             <button
-              className={`btn-icon ${(splitCount === 1 || splitCount === 'single') ? 'active' : ''}`}
+              className={`btn-icon ${splitCount === 'single' ? 'active' : ''}`}
               onClick={() => onChangeSplitCount('single')}
-              style={{ width: 24, height: 24, color: (splitCount === 1 || splitCount === 'single') ? 'var(--primary)' : 'var(--text-muted)' }}
-              title="Single Main Screen (1 Pane)"
+              style={{
+                width: 24,
+                height: 24,
+                background: splitCount === 'single' ? 'var(--bg-active)' : 'transparent',
+                color: splitCount === 'single' ? 'var(--text-primary)' : 'var(--text-muted)'
+              }}
+              title="Single Screen (1 Pane)"
             >
               <Square size={13} />
             </button>
 
             <button
-              className={`btn-icon ${(splitCount === 2 || splitCount === 'row') ? 'active' : ''}`}
-              onClick={() => onChangeSplitCount('row')}
-              style={{ 
-                width: 24, 
-                height: 24, 
-                color: (splitCount === 2 || splitCount === 'row') ? 'var(--primary)' : 'var(--text-muted)'
+              className={`btn-icon ${splitCount === 'split' ? 'active' : ''}`}
+              onClick={() => onChangeSplitCount('split')}
+              style={{
+                width: 24,
+                height: 24,
+                background: splitCount === 'split' ? 'var(--bg-active)' : 'transparent',
+                color: splitCount === 'split' ? 'var(--text-primary)' : 'var(--text-muted)'
               }}
-              title="Dual Split Screen (2 Panes: Side-by-Side)"
+              title="Split Screen (2 Panes)"
             >
               <Columns size={13} />
             </button>
@@ -567,18 +598,17 @@ export const TabBar: React.FC<TabBarProps> = ({
             </button>
           )}
 
-          {/* Open in Secondary Pane */}
+          {/* Open in Right Split Pane */}
           {onChangeSplitCount && (
             <button
               className="minimal-menu-item"
               onClick={() => {
-                onSelectTab(contextMenu.file);
-                onChangeSplitCount(2);
+                onChangeSplitCount('split', contextMenu.file.tabId || contextMenu.file.id);
                 setContextMenu(null);
               }}
             >
               <Columns size={14} />
-              <span className="menu-label">Open in Dual Split Pane</span>
+              <span className="menu-label">Open in Right Split</span>
             </button>
           )}
 

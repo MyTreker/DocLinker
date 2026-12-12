@@ -43,6 +43,7 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
   const [fitMode, setFitMode] = useState<'contain' | 'cover' | 'fill'>('contain');
   const [isPiP, setIsPiP] = useState<boolean>(false);
   const [craftVideoInfo, setCraftVideoInfo] = useState<VideoInfoDto | null>(null);
+  const [isScrubbingHover, setIsScrubbingHover] = useState<boolean>(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,16 +186,22 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
     setIsMuted(nextMuted);
   };
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
     } else {
       document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
 
   const togglePiP = async () => {
     if (!videoRef.current) return;
@@ -348,46 +355,107 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
     setHoverPos(e.clientX - rect.left);
   };
 
+  const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const volumePercent = (isMuted ? 0 : volume) * 100;
+  const controlsVisible = showControls || !isPlaying;
+
   return (
-    <div 
+    <div
       ref={containerRef}
       onMouseMove={handleMouseMove}
-      style={{ 
-        flex: 1, 
-        display: 'flex', 
-        flexDirection: 'column', 
-        height: '100%', 
-        background: '#020617', 
-        color: '#f8fafc',
+      onMouseLeave={() => {
+        if (isPlaying) setShowControls(false);
+      }}
+      style={{
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        background: '#09090b',
+        color: '#fafafa',
         position: 'relative',
         userSelect: 'none',
-        overflow: 'hidden'
+        overflow: 'hidden',
+        cursor: isFullscreen && !controlsVisible ? 'none' : 'default',
       }}
     >
-      {/* Top Header Bar */}
-      <div 
-        style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
+      {/* Floating Top Bar */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '10px 18px', 
-          background: 'rgba(15, 23, 42, 0.92)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-          backdropFilter: 'blur(12px)',
-          zIndex: 20,
-          transition: 'opacity 0.25s ease',
-          opacity: showControls || !isPlaying ? 1 : 0,
-          pointerEvents: showControls || !isPlaying ? 'auto' : 'none'
+          padding: isFullscreen ? '14px 22px' : '10px 16px',
+          background: 'linear-gradient(to bottom, rgba(9, 9, 11, 0.88) 0%, rgba(9, 9, 11, 0.48) 65%, transparent 100%)',
+          zIndex: 25,
+          transition: 'opacity 0.22s ease, transform 0.22s ease',
+          opacity: controlsVisible ? 1 : 0,
+          transform: controlsVisible ? 'translateY(0)' : 'translateY(-6px)',
+          pointerEvents: controlsVisible ? 'auto' : 'none',
         }}
+        onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Video size={18} style={{ color: '#818cf8' }} />
-          <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>{file.name}</span>
-          <span style={{ fontSize: '0.7rem', background: 'rgba(99, 102, 241, 0.2)', color: '#a5b4fc', border: '1px solid rgba(129, 140, 248, 0.4)', padding: '2px 8px', borderRadius: 12, fontWeight: 700, textTransform: 'uppercase' }}>
-            .{file.extension || 'MP4'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <div
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              background: 'rgba(255, 255, 255, 0.08)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Video size={14} style={{ color: '#e4e4e7' }} />
+          </div>
+          <span
+            style={{
+              fontWeight: 600,
+              color: '#fafafa',
+              fontSize: '0.88rem',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={file.name}
+          >
+            {file.name}
           </span>
-          {craftVideoInfo && craftVideoInfo.tracks.length > 0 && (
-            <span style={{ fontSize: '0.7rem', background: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7', border: '1px solid rgba(16, 185, 129, 0.35)', padding: '2px 8px', borderRadius: 12, fontWeight: 600 }}>
+          <span
+            style={{
+              fontSize: '0.68rem',
+              background: 'rgba(255, 255, 255, 0.08)',
+              color: '#d4d4d8',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              padding: '2px 7px',
+              borderRadius: 99,
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              flexShrink: 0,
+            }}
+          >
+            .{file.extension || 'mp4'}
+          </span>
+          {!isFullscreen && craftVideoInfo && craftVideoInfo.tracks.length > 0 && (
+            <span
+              style={{
+                fontSize: '0.68rem',
+                background: 'rgba(255, 255, 255, 0.06)',
+                color: '#a1a1aa',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                padding: '2px 8px',
+                borderRadius: 99,
+                fontWeight: 500,
+                flexShrink: 0,
+              }}
+            >
               {craftVideoInfo.tracks
                 .map((t) =>
                   t.width && t.height
@@ -399,30 +467,45 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
                 .join(' · ')}
             </span>
           )}
-          <span style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4, marginLeft: 8 }}>
-            <HardDrive size={13} /> {formattedSize}
-          </span>
+          {!isFullscreen && (
+            <span style={{ fontSize: '0.73rem', color: '#a1a1aa', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              <HardDrive size={12} /> {formattedSize}
+            </span>
+          )}
         </div>
 
         {/* Header Right Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {/* Fit Mode Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(255, 255, 255, 0.05)', padding: '2px 6px', borderRadius: 8, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-            <Sliders size={13} style={{ color: '#a78bfa', marginRight: 2 }} />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              background: 'rgba(24, 24, 27, 0.75)',
+              backdropFilter: 'blur(12px)',
+              padding: 3,
+              borderRadius: 8,
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+            }}
+          >
+            <Sliders size={12} style={{ color: '#a1a1aa', margin: '0 4px' }} />
             {(['contain', 'cover', 'fill'] as const).map((mode) => (
               <button
                 key={mode}
+                type="button"
                 onClick={() => setFitMode(mode)}
                 style={{
-                  background: fitMode === mode ? 'rgba(99, 102, 241, 0.3)' : 'transparent',
+                  background: fitMode === mode ? 'rgba(255, 255, 255, 0.16)' : 'transparent',
                   border: 'none',
-                  color: fitMode === mode ? '#ffffff' : '#94a3b8',
-                  padding: '2px 8px',
-                  borderRadius: 4,
-                  fontSize: '0.73rem',
+                  color: fitMode === mode ? '#ffffff' : '#a1a1aa',
+                  padding: '3px 8px',
+                  borderRadius: 5,
+                  fontSize: '0.72rem',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  textTransform: 'capitalize'
+                  textTransform: 'capitalize',
+                  transition: 'all 0.15s ease',
                 }}
               >
                 {mode}
@@ -430,156 +513,226 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
             ))}
           </div>
 
-          {/* Speed Watch Selector Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2, background: 'rgba(255, 255, 255, 0.05)', padding: '2px 6px', borderRadius: 8, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-            <Gauge size={13} style={{ color: '#fbbf24', marginRight: 4 }} />
-            {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((rate) => (
-              <button
-                key={rate}
-                onClick={() => changePlaybackRate(rate)}
+          {/* Speed & Snapshot hidden in fullscreen */}
+          {!isFullscreen && (
+            <>
+              {/* Speed Selector Pills */}
+              <div
                 style={{
-                  background: playbackRate === rate ? 'rgba(99, 102, 241, 0.35)' : 'transparent',
-                  border: 'none',
-                  color: playbackRate === rate ? '#ffffff' : '#94a3b8',
-                  padding: '2px 6px',
-                  borderRadius: 4,
-                  fontSize: '0.73rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  background: 'rgba(24, 24, 27, 0.75)',
+                  backdropFilter: 'blur(12px)',
+                  padding: 3,
+                  borderRadius: 8,
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
                 }}
               >
-                {rate}x
-              </button>
-            ))}
-          </div>
+                <Gauge size={12} style={{ color: '#a1a1aa', margin: '0 4px' }} />
+                {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => changePlaybackRate(rate)}
+                    style={{
+                      background: playbackRate === rate ? 'rgba(255, 255, 255, 0.16)' : 'transparent',
+                      border: 'none',
+                      color: playbackRate === rate ? '#ffffff' : '#a1a1aa',
+                      padding: '3px 6px',
+                      borderRadius: 5,
+                      fontSize: '0.72rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
 
-          {/* Screenshot Camera Button */}
-          <button
-            onClick={captureSnapshot}
-            title="Take High-Res Video Frame Screenshot (Saved & Copied)"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              background: snapshotSuccess ? 'rgba(52, 211, 153, 0.25)' : 'rgba(99, 102, 241, 0.15)',
-              border: `1px solid ${snapshotSuccess ? '#34d399' : 'rgba(129, 140, 248, 0.4)'}`,
-              color: snapshotSuccess ? '#34d399' : '#a5b4fc',
-              padding: '4px 10px',
-              borderRadius: 8,
-              fontSize: '0.76rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.2s ease'
-            }}
-          >
-            {snapshotSuccess ? <Check size={14} /> : <Camera size={14} />}
-            <span>{snapshotSuccess ? 'Snapshot Saved!' : 'Snapshot'}</span>
-          </button>
+              {/* Screenshot Camera Button */}
+              <button
+                type="button"
+                onClick={captureSnapshot}
+                title="Take High-Res Video Frame Screenshot (Saved & Copied)"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  background: snapshotSuccess ? 'rgba(34, 197, 94, 0.18)' : 'rgba(24, 24, 27, 0.75)',
+                  backdropFilter: 'blur(12px)',
+                  border: `1px solid ${snapshotSuccess ? 'rgba(34, 197, 94, 0.45)' : 'rgba(255, 255, 255, 0.1)'}`,
+                  color: snapshotSuccess ? '#4ade80' : '#e4e4e7',
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {snapshotSuccess ? <Check size={13} /> : <Camera size={13} />}
+                <span>{snapshotSuccess ? 'Saved' : 'Snapshot'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main Video Canvas viewport */}
-      <div 
-        style={{ 
-          flex: 1, 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
-          background: '#000000', 
+      <div
+        style={{
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#000000',
           position: 'relative',
           overflow: 'hidden',
-          cursor: 'pointer'
+          cursor: isFullscreen && !controlsVisible ? 'none' : 'pointer',
         }}
         onClick={togglePlay}
+        onDoubleClick={toggleFullscreen}
       >
         {videoUrl ? (
           <video
             ref={videoRef}
             src={videoUrl}
             loop={isLooping}
-            style={{ 
-              width: '100%', 
-              height: '100%', 
+            style={{
+              width: '100%',
+              height: '100%',
               objectFit: fitMode,
-              background: '#000000' 
+              background: '#000000',
             }}
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
             onEnded={() => setIsPlaying(false)}
           />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#64748b', gap: 12 }}>
-            <Video size={56} style={{ opacity: 0.4 }} />
-            <p style={{ fontSize: '0.9rem' }}>Video format not supported or URL unavailable.</p>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#71717a', gap: 12 }}>
+            <Video size={52} style={{ opacity: 0.35 }} />
+            <p style={{ fontSize: '0.88rem' }}>Video format not supported or URL unavailable.</p>
           </div>
         )}
 
-        {/* Center Play/Pause Splash Overlay */}
-        {!isPlaying && (
-          <div 
-            style={{ 
+        {/* Center Play Splash Overlay */}
+        {!isPlaying && videoUrl && (
+          <div
+            style={{
               position: 'absolute',
-              width: 72,
-              height: 72,
+              width: 64,
+              height: 64,
               borderRadius: '50%',
-              background: 'rgba(15, 23, 42, 0.75)',
-              border: '1.5px solid rgba(129, 140, 248, 0.6)',
-              boxShadow: '0 0 30px rgba(99, 102, 241, 0.4)',
+              background: 'rgba(24, 24, 27, 0.72)',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.45)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: '#ffffff',
               pointerEvents: 'none',
-              backdropFilter: 'blur(8px)'
+              backdropFilter: 'blur(12px)',
             }}
           >
-            <Play size={32} style={{ marginLeft: 4 }} />
+            <Play size={26} style={{ marginLeft: 3 }} />
           </div>
         )}
       </div>
 
-      {/* Cinema Bottom Control Suite Overlay */}
+      {/* Modern Bottom Control Overlay */}
       <div
         style={{
           position: 'absolute',
           bottom: 0,
           left: 0,
           right: 0,
-          background: 'linear-gradient(to top, rgba(2, 6, 23, 0.95) 0%, rgba(2, 6, 23, 0.6) 70%, transparent 100%)',
-          padding: '16px 20px 12px 20px',
+          background: 'linear-gradient(to top, rgba(9, 9, 11, 0.92) 0%, rgba(9, 9, 11, 0.55) 65%, transparent 100%)',
+          padding: isFullscreen ? '24px 24px 16px 24px' : '20px 18px 12px 18px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 8,
+          gap: 10,
           zIndex: 30,
-          transition: 'opacity 0.25s ease',
-          opacity: showControls || !isPlaying ? 1 : 0,
-          pointerEvents: showControls || !isPlaying ? 'auto' : 'none'
+          transition: 'opacity 0.22s ease, transform 0.22s ease',
+          opacity: controlsVisible ? 1 : 0,
+          transform: controlsVisible ? 'translateY(0)' : 'translateY(6px)',
+          pointerEvents: controlsVisible ? 'auto' : 'none',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Progress Seek Slider with Tooltip */}
-        <div style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center' }}>
+        {/* Custom Progress Seek Bar */}
+        <div
+          style={{ position: 'relative', width: '100%', height: 16, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+          onMouseEnter={() => setIsScrubbingHover(true)}
+          onMouseLeave={() => {
+            setIsScrubbingHover(false);
+            setHoverTime(null);
+          }}
+        >
           {hoverTime !== null && (
             <div
               style={{
                 position: 'absolute',
                 top: -28,
-                left: Math.max(20, Math.min(hoverPos, window.innerWidth - 60)),
+                left: Math.max(24, hoverPos),
                 transform: 'translateX(-50%)',
-                background: '#0f172a',
-                border: '1px solid rgba(129, 140, 248, 0.5)',
-                color: '#a5b4fc',
+                background: 'rgba(24, 24, 27, 0.92)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                color: '#fafafa',
                 fontSize: '0.72rem',
-                fontWeight: 700,
-                padding: '2px 6px',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+                padding: '2px 7px',
                 borderRadius: 6,
                 pointerEvents: 'none',
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)'
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
               }}
             >
               {formatTime(hoverTime)}
             </div>
           )}
+
+          {/* Visual Track */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              height: isScrubbingHover ? 6 : 4,
+              borderRadius: 99,
+              background: 'rgba(255, 255, 255, 0.18)',
+              transition: 'height 0.12s ease',
+              overflow: 'hidden',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{
+                width: `${progressPercent}%`,
+                height: '100%',
+                background: '#fafafa',
+                borderRadius: 99,
+              }}
+            />
+          </div>
+
+          {/* Scrubber Thumb */}
+          <div
+            style={{
+              position: 'absolute',
+              left: `${progressPercent}%`,
+              width: isScrubbingHover ? 13 : 0,
+              height: isScrubbingHover ? 13 : 0,
+              borderRadius: '50%',
+              background: '#ffffff',
+              boxShadow: '0 0 8px rgba(0, 0, 0, 0.5)',
+              transform: 'translateX(-50%)',
+              transition: 'width 0.12s ease, height 0.12s ease',
+              pointerEvents: 'none',
+            }}
+          />
 
           <input
             type="range"
@@ -589,135 +742,169 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
             value={currentTime}
             onChange={handleSeek}
             onMouseMove={handleProgressBarHover}
-            onMouseLeave={() => setHoverTime(null)}
             style={{
+              position: 'absolute',
+              inset: 0,
               width: '100%',
-              accentColor: '#6366f1',
+              height: '100%',
+              opacity: 0,
               cursor: 'pointer',
-              height: 5,
-              borderRadius: 3
+              margin: 0,
             }}
           />
         </div>
 
         {/* Controls Toolbar Button Row */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          {/* Left Controls: Play/Pause, Skip 10s, Frame Step, Time Display */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* Left Controls */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
+              type="button"
               onClick={togglePlay}
               title={isPlaying ? 'Pause (Space / K)' : 'Play (Space / K)'}
               style={{
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 borderRadius: '50%',
-                background: '#6366f1',
+                background: '#fafafa',
                 border: 'none',
-                color: '#ffffff',
+                color: '#09090b',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                boxShadow: '0 0 12px rgba(99, 102, 241, 0.5)',
-                transition: 'transform 0.15s ease'
+                transition: 'transform 0.12s ease, opacity 0.12s ease',
               }}
             >
-              {isPlaying ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: 2 }} />}
+              {isPlaying ? <Pause size={16} /> : <Play size={16} style={{ marginLeft: 2 }} />}
             </button>
 
             <button
+              type="button"
               onClick={() => skipSeconds(-10)}
               title="Rewind 10 Seconds (J / Left Arrow)"
-              style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 6, borderRadius: 6 }}
+              style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center' }}
             >
-              <RotateCcw size={18} />
+              <RotateCcw size={16} />
             </button>
 
             <button
+              type="button"
               onClick={() => skipSeconds(10)}
               title="Forward 10 Seconds (L / Right Arrow)"
-              style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 6, borderRadius: 6 }}
+              style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center' }}
             >
-              <RotateCw size={18} />
+              <RotateCw size={16} />
             </button>
 
             <button
+              type="button"
               onClick={stepFrameForward}
               title="Step 1 Frame Forward (Paused)"
-              style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 6, borderRadius: 6 }}
+              style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center' }}
             >
-              <StepForward size={17} />
+              <StepForward size={16} />
             </button>
 
             {/* Time Stamp Counter */}
-            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#f8fafc', marginLeft: 6, fontFamily: 'monospace' }}>
-              {formatTime(currentTime)} / {formatTime(duration)}
+            <span
+              style={{
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                color: '#e4e4e7',
+                marginLeft: 6,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {formatTime(currentTime)} <span style={{ color: '#71717a' }}>/</span> {formatTime(duration)}
             </span>
           </div>
 
-          {/* Right Controls: Volume Slider, Loop Toggle, PiP, Fullscreen */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {/* Right Controls */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {/* Volume Control Bar */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
+                type="button"
                 onClick={toggleMute}
                 title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 4 }}
+                style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
               >
-                {isMuted || volume === 0 ? <VolumeX size={18} style={{ color: '#f43f5e' }} /> : volume < 0.5 ? <Volume1 size={18} /> : <Volume2 size={18} />}
+                {isMuted || volume === 0 ? <VolumeX size={17} style={{ color: '#f87171' }} /> : volume < 0.5 ? <Volume1 size={17} /> : <Volume2 size={17} />}
               </button>
 
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={handleVolumeChange}
-                style={{ width: 70, accentColor: '#6366f1', cursor: 'pointer', height: 4 }}
-                title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
-              />
+              <div style={{ position: 'relative', width: 68, height: 14, display: 'flex', alignItems: 'center' }}>
+                <div style={{ width: '100%', height: 4, borderRadius: 99, background: 'rgba(255, 255, 255, 0.2)', overflow: 'hidden' }}>
+                  <div style={{ width: `${volumePercent}%`, height: '100%', background: '#fafafa', borderRadius: 99 }} />
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={handleVolumeChange}
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', margin: 0 }}
+                  title={`Volume: ${Math.round(volumePercent)}%`}
+                />
+              </div>
             </div>
 
             {/* Repeat Loop Toggle */}
             <button
+              type="button"
               onClick={() => setIsLooping(!isLooping)}
               title={isLooping ? 'Disable Loop Repeat' : 'Enable Loop Repeat'}
               style={{
-                background: isLooping ? 'rgba(99, 102, 241, 0.25)' : 'transparent',
-                border: isLooping ? '1px solid #818cf8' : 'none',
-                color: isLooping ? '#a5b4fc' : '#94a3b8',
+                background: isLooping ? 'rgba(255, 255, 255, 0.16)' : 'transparent',
+                border: '1px solid ' + (isLooping ? 'rgba(255, 255, 255, 0.22)' : 'transparent'),
+                color: isLooping ? '#ffffff' : '#a1a1aa',
                 cursor: 'pointer',
                 padding: 6,
-                borderRadius: 6
+                borderRadius: 6,
+                display: 'flex',
+                alignItems: 'center',
               }}
             >
-              <Repeat size={17} />
+              <Repeat size={15} />
             </button>
 
             {/* Picture-in-Picture Mode */}
             <button
+              type="button"
               onClick={togglePiP}
               title="Picture-in-Picture Popout Mode (P)"
               style={{
-                background: isPiP ? 'rgba(99, 102, 241, 0.25)' : 'transparent',
-                border: isPiP ? '1px solid #818cf8' : 'none',
-                color: isPiP ? '#a5b4fc' : '#94a3b8',
+                background: isPiP ? 'rgba(255, 255, 255, 0.16)' : 'transparent',
+                border: '1px solid ' + (isPiP ? 'rgba(255, 255, 255, 0.22)' : 'transparent'),
+                color: isPiP ? '#ffffff' : '#a1a1aa',
                 cursor: 'pointer',
                 padding: 6,
-                borderRadius: 6
+                borderRadius: 6,
+                display: 'flex',
+                alignItems: 'center',
               }}
             >
-              <PictureInPicture size={17} />
+              <PictureInPicture size={15} />
             </button>
 
             {/* Fullscreen Toggle */}
             <button
+              type="button"
               onClick={toggleFullscreen}
               title="Fullscreen Mode (F)"
-              style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 6, borderRadius: 6 }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#d4d4d8',
+                cursor: 'pointer',
+                padding: 6,
+                borderRadius: 6,
+                display: 'flex',
+                alignItems: 'center',
+              }}
             >
-              {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+              {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
             </button>
           </div>
         </div>

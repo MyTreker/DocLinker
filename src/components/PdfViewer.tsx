@@ -252,7 +252,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
       wrapper.setAttribute('data-rendered', 'true');
       try {
         const dim = pageDimensions.get(pageNum) || { width: 595, height: 842, aspectRatio: 842 / 595 };
-        const baseScale = (780 * 1.5) / (dim.width || 595);
+        const pixelRatio = Math.min(2, window.devicePixelRatio || 1.25);
+        const targetWidth = 780 * zoomScale * pixelRatio;
+        const baseScale = Math.min(4.5, Math.max(1.2, targetWidth / (dim.width || 595)));
         const pngBytes = await renderPdfPageCraft(
           file.fullPath,
           pageNum - 1,
@@ -266,7 +268,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         img.src = imgUrl;
         img.alt = `Page ${pageNum}`;
         img.style.width = '100%';
-        img.style.height = 'auto';
+        img.style.height = '100%';
+        img.style.objectFit = 'contain';
         img.style.display = 'block';
         img.style.borderRadius = 'var(--radius-md)';
         img.style.boxShadow = '0 8px 30px rgba(0,0,0,0.35)';
@@ -304,7 +307,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
       canvas.height = viewport.height;
       canvas.width = viewport.width;
       canvas.style.width = '100%';
-      canvas.style.height = 'auto';
+      canvas.style.height = '100%';
+      canvas.style.objectFit = 'contain';
+      canvas.style.display = 'block';
       canvas.style.borderRadius = 'var(--radius-md)';
       canvas.style.boxShadow = '0 8px 30px rgba(0,0,0,0.35)';
 
@@ -329,7 +334,13 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     }
   }, [zoomScale, useCraftPdf, readingMode, file.fullPath, pageDimensions]);
 
-  // Trigger render when visiblePages changes (debounced 40ms to skip intermediate pages during fast scroll)
+  // Re-render visible pages cleanly at higher resolution whenever zoomScale changes
+  useEffect(() => {
+    renderedPagesRef.current.clear();
+    pageRefs.current.forEach((w) => w.removeAttribute('data-rendered'));
+  }, [zoomScale]);
+
+  // Trigger render when visiblePages or zoomScale changes (debounced 100ms to keep rapid zoom smooth)
   useEffect(() => {
     if (!loading && (pdfDocRef.current || useCraftPdf)) {
       const timer = setTimeout(() => {
@@ -339,10 +350,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
             renderPageCanvas(pNum);
           }
         });
-      }, 40);
+      }, 100);
       return () => clearTimeout(timer);
     }
-  }, [loading, visiblePages, renderPageCanvas, useCraftPdf]);
+  }, [loading, visiblePages, renderPageCanvas, useCraftPdf, zoomScale]);
 
   // PDF Text Search Engine
   useEffect(() => {
@@ -543,8 +554,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
       setZoomScale(1.0);
       return;
     }
-    const availWidth = Math.max(320, containerRef.current.clientWidth - 64);
-    const idealScale = parseFloat(Math.min(2.5, Math.max(0.6, availWidth / 780)).toFixed(2));
+    const availWidth = Math.max(320, containerRef.current.clientWidth - 48);
+    const idealScale = parseFloat(Math.min(3.0, Math.max(0.5, availWidth / 780)).toFixed(2));
     setZoomScale(idealScale);
   }, []);
 
@@ -572,15 +583,28 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         handlePageJump(pageNumber - 1);
       } else if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
-        setZoomScale((z) => Math.min(2.5, parseFloat((z + 0.15).toFixed(2))));
+        setZoomScale((z) => Math.min(3.0, parseFloat((z + 0.15).toFixed(2))));
       } else if ((e.ctrlKey || e.metaKey) && e.key === '-') {
         e.preventDefault();
-        setZoomScale((z) => Math.max(0.6, parseFloat((z - 0.15).toFixed(2))));
+        setZoomScale((z) => Math.max(0.5, parseFloat((z - 0.15).toFixed(2))));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pageNumber]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 0.1 : -0.1;
+      setZoomScale((z) => Math.min(3.0, Math.max(0.5, parseFloat((z + step).toFixed(2)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const handlePrint = async () => {
     if (printing) return;
@@ -742,7 +766,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
 
         {/* Zoom, Rotation, Reading Colors, Bookmark Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 4 }}>
-            <button className="btn-icon" style={{ width: 26, height: 26 }} onClick={() => setZoomScale(z => Math.max(0.6, parseFloat((z - 0.15).toFixed(2))))} title="Zoom Out (Ctrl+-)">
+            <button className="btn-icon" style={{ width: 26, height: 26 }} onClick={() => setZoomScale(z => Math.max(0.5, parseFloat((z - 0.15).toFixed(2))))} title="Zoom Out (Ctrl+-)">
               <ZoomOut size={14} />
             </button>
             <span
@@ -752,7 +776,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
             >
               {Math.round(zoomScale * 100)}%
             </span>
-            <button className="btn-icon" style={{ width: 26, height: 26 }} onClick={() => setZoomScale(z => Math.min(2.5, parseFloat((z + 0.15).toFixed(2))))} title="Zoom In (Ctrl+=)">
+            <button className="btn-icon" style={{ width: 26, height: 26 }} onClick={() => setZoomScale(z => Math.min(3.0, parseFloat((z + 0.15).toFixed(2))))} title="Zoom In (Ctrl+=)">
               <ZoomIn size={14} />
             </button>
             <button className="tool-btn" onClick={handleFitWidth} title="Fit Page to Width" style={{ padding: '4px 7px' }}>
@@ -928,17 +952,16 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
             style={{ 
               flex: 1,
               height: '100%', 
-              overflowY: 'auto', 
-              padding: '32px 16px', 
+              overflow: 'auto',
+              padding: '28px 20px', 
               display: 'flex', 
               flexDirection: 'column', 
-              alignItems: 'center', 
-              gap: 24,
+              gap: 20,
               boxSizing: 'border-box'
             }}
           >
             {loading ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-muted)', paddingTop: 100 }}>
+              <div style={{ textAlign: 'center', color: 'var(--text-muted)', paddingTop: 100, margin: '0 auto' }}>
                 <FileText size={48} style={{ marginBottom: 16, opacity: 0.4, color: '#ef4444' }} />
                 <h3 style={{ color: 'var(--text-main)', fontWeight: 700 }}>Initializing Virtualized PDF Engine...</h3>
               </div>
@@ -949,7 +972,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
                 const isCurrentMatchPage = currentMatch?.pageNumber === pNum;
                 const dim = pageDimensions.get(pNum) || pageDimensions.get(1) || { width: 595, height: 842, aspectRatio: 842 / 595 };
                 const calcWidth = Math.round(780 * zoomScale);
-                const calcMinHeight = Math.round(calcWidth * dim.aspectRatio);
+                const calcHeight = Math.round(calcWidth * dim.aspectRatio);
 
                 return (
                   <div 
@@ -961,10 +984,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
                       flexDirection: 'column', 
                       alignItems: 'center', 
                       justifyContent: 'center',
+                      flexShrink: 0,
+                      margin: '0 auto',
                       width: `${calcWidth}px`, 
-                      maxWidth: '95%',
-                      minHeight: `${calcMinHeight}px`,
-                      transition: 'width 0.15s ease',
+                      height: `${calcHeight}px`,
                       border: isCurrentMatchPage ? '3px solid #f97316' : isMatchPage ? '2px solid rgba(249, 115, 22, 0.4)' : 'none',
                       borderRadius: 8,
                       position: 'relative',

@@ -31,9 +31,15 @@
     "targets": "all",
     "fileAssociations": [
       {
-        "ext": ["md", "markdown", "txt"],
-        "name": "Markdown & Text Document",
-        "description": "Markdown or Text Document",
+        "ext": ["md", "markdown"],
+        "name": "Markdown Document",
+        "description": "Markdown Document",
+        "role": "Editor"
+      },
+      {
+        "ext": ["txt", "log"],
+        "name": "Text Document",
+        "description": "Plain Text Document",
         "role": "Editor"
       },
       {
@@ -43,21 +49,51 @@
         "role": "Viewer"
       },
       {
-        "ext": ["docx", "doc", "xlsx", "xls", "xlsm", "xlsb", "ods", "csv", "pptx", "ppt", "ppsx", "pps", "odp"],
-        "name": "Office & Spreadsheet Document",
-        "description": "Word, Excel, PowerPoint, or CSV Document",
+        "ext": ["xlsx", "xls", "xlsm", "xlsb", "ods", "csv", "tsv"],
+        "name": "Spreadsheet Document",
+        "description": "Excel, OpenDocument, or CSV Spreadsheet",
         "role": "Viewer"
       },
       {
-        "ext": ["ipynb", "yt", "ytvd", "ytpy", "py", "js", "ts", "json", "html", "css", "rs", "java", "cpp", "c", "sql", "xml", "yaml"],
-        "name": "Notebook & Code File",
-        "description": "Jupyter Notebook, YouTube Note, or Source Code File",
+        "ext": ["docx", "doc", "pptx", "ppt", "ppsx", "pps", "odp"],
+        "name": "Office Document",
+        "description": "Word or PowerPoint Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["ipynb"],
+        "name": "Jupyter Notebook",
+        "description": "Jupyter Notebook Document",
         "role": "Editor"
       },
       {
-        "ext": ["png", "jpg", "jpeg", "gif", "svg", "webp", "mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "flac", "m4a", "aac"],
-        "name": "Media File",
-        "description": "Image, Video, or Audio File",
+        "ext": ["yt", "ytvd", "ytpy"],
+        "name": "YouTube Note",
+        "description": "noDir YouTube Note",
+        "role": "Editor"
+      },
+      {
+        "ext": ["py", "js", "ts", "tsx", "jsx", "json", "html", "css", "rs", "java", "cpp", "c", "sql", "xml", "yaml", "yml", "toml", "sh"],
+        "name": "Source Code File",
+        "description": "Source Code File",
+        "role": "Editor"
+      },
+      {
+        "ext": ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico"],
+        "name": "Image File",
+        "description": "Image File",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mp4", "webm", "mov", "mkv", "avi", "m4v"],
+        "name": "Video File",
+        "description": "Video File",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "wma", "weba"],
+        "name": "Audio File",
+        "description": "Audio File",
         "role": "Viewer"
       }
     ],
@@ -68,9 +104,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": [
+      "icons/file-types/*.ico"
+    ],
     "windows": {
       "nsis": {
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/installer-hooks.nsh"
       }
     }
   }

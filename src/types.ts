@@ -128,7 +128,7 @@ export interface TableOfContentsItem {
 }
 
 export type ViewMode = 'dashboard' | 'split' | 'preview' | 'focus';
-export type SplitLayoutMode = 1 | 2 | 'single' | 'row';
+export type SplitLayoutMode = 'single' | 'split';
 
 export interface PdfAnnotation {
   id: string;

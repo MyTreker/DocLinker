@@ -21,7 +21,7 @@ import { CreateNoteModal } from './components/CreateNoteModal';
 import { CreateFolderModal } from './components/CreateFolderModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { SettingsModal } from './components/SettingsModal';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { ArrowLeftRight, Maximize2, Minimize2, X } from 'lucide-react';
 import type { FileItem, FileType, MainDirectory, ReadingSettings, ViewMode, SplitLayoutMode } from './types';
 import { EMPTY_MAIN_DIRECTORY } from './utils/sampleData';
 import { 
@@ -115,12 +115,12 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState<number>(260);
   const isDraggingSidebarResizer = useRef<boolean>(false);
 
-  // Multi-Pane Split Layout State (Single, Row, Column, Grid 2x2)
-  const [splitCount, setSplitCount] = useState<SplitLayoutMode>(1);
-  const [splitRatio, setSplitRatio] = useState<number>(50); // % ratio for dual panes
-  const [maximizedPaneIdx, setMaximizedPaneIdx] = useState<number | null>(null);
-  const [paneActiveFileIds, setPaneActiveFileIds] = useState<(string | null)[]>([null, null, null, null]);
-  const [activePaneIdx, setActivePaneIdx] = useState<number>(0);
+  // 2-Pane Split Layout State ('single' | 'split')
+  const [splitCount, setSplitCount] = useState<SplitLayoutMode>('single');
+  const [splitRatio, setSplitRatio] = useState<number>(50); // % ratio for 2-pane split
+  const [maximizedPaneIdx, setMaximizedPaneIdx] = useState<0 | 1 | null>(null);
+  const [paneActiveFileIds, setPaneActiveFileIds] = useState<[string | null, string | null]>([null, null]);
+  const [activePaneIdx, setActivePaneIdx] = useState<0 | 1>(0);
   const isDraggingSplitter = useRef<boolean>(false);
   const isSidebarVisibleRef = useRef<boolean>(isSidebarVisible);
   const sidebarWidthRef = useRef<number>(sidebarWidth);
@@ -645,14 +645,14 @@ export function App() {
     setActiveFile(finalTab);
 
     // 4. Update target pane ID
-    const isSinglePane = splitCount === 1 || splitCount === 'single';
-    const targetPane = isSinglePane ? 0 : activePaneIdx;
+    const isSinglePane = splitCount === 'single';
+    const targetPane: 0 | 1 = isSinglePane ? 0 : activePaneIdx;
     if (isSinglePane) {
       setActivePaneIdx(0);
     }
 
     setPaneActiveFileIds(prev => {
-      const next = [...prev];
+      const next: [string | null, string | null] = [prev[0], prev[1]];
       next[targetPane] = targetKey;
       return next;
     });
@@ -672,10 +672,15 @@ export function App() {
 
     // 6. Asynchronously load content in background if missing
     if (!finalTab.content && !finalTab.arrayBuffer && !finalTab.url) {
-      ensureFileContentLoaded(finalTab).then(loaded => {
+      ensureFileContentLoaded({ ...finalTab }).then(loaded => {
         if (loaded) {
-          setActiveFile(prev => (prev && prev.tabId === targetKey) ? { ...prev, ...loaded } : prev);
-          setOpenTabs(prev => prev.map(t => (t.tabId === targetKey || (t.fullPath && finalTab.fullPath && t.fullPath === finalTab.fullPath)) ? { ...t, ...loaded } : t));
+          const { tabId: _ignoredTabId, ...loadedWithoutTabId } = loaded;
+          setActiveFile(prev => (prev && (prev.tabId || prev.id) === targetKey) ? { ...prev, ...loadedWithoutTabId, tabId: prev.tabId || targetKey } : prev);
+          setOpenTabs(prev => prev.map(t => {
+            const isTarget = (t.tabId || t.id) === targetKey;
+            const isSameFile = Boolean(t.fullPath && finalTab.fullPath && t.fullPath === finalTab.fullPath);
+            return (isTarget || isSameFile) ? { ...t, ...loadedWithoutTabId, tabId: t.tabId || targetKey } : t;
+          }));
         }
       });
     }
@@ -758,8 +763,8 @@ export function App() {
     mruTabStackRef.current = [uniqueTabId, ...mruTabStackRef.current.filter(k => k !== uniqueTabId)];
 
     // Target active split pane
-    const isSinglePaneTab = splitCount === 1 || splitCount === 'single';
-    const targetPane = isSinglePaneTab ? 0 : activePaneIdx;
+    const isSinglePaneTab = splitCount === 'single';
+    const targetPane: 0 | 1 = isSinglePaneTab ? 0 : activePaneIdx;
     if (isSinglePaneTab) {
       setActivePaneIdx(0);
     }
@@ -769,7 +774,7 @@ export function App() {
     setOpenTabs(prev => [...prev, tabInstance]);
 
     setPaneActiveFileIds(prev => {
-      const next = [...prev];
+      const next: [string | null, string | null] = [prev[0], prev[1]];
       next[targetPane] = uniqueTabId;
       return next;
     });
@@ -780,38 +785,136 @@ export function App() {
 
     // Load file content if missing
     if (!tabInstance.content && !tabInstance.arrayBuffer && !tabInstance.url) {
-      ensureFileContentLoaded(tabInstance).then(loaded => {
+      ensureFileContentLoaded({ ...tabInstance }).then(loaded => {
         if (loaded) {
-          setActiveFile(prev => (prev && prev.tabId === uniqueTabId) ? { ...prev, ...loaded } : prev);
-          setOpenTabs(prev => prev.map(t => t.tabId === uniqueTabId ? { ...t, ...loaded } : t));
+          const { tabId: _ignoredTabId, ...loadedWithoutTabId } = loaded;
+          setActiveFile(prev => (prev && prev.tabId === uniqueTabId) ? { ...prev, ...loadedWithoutTabId, tabId: prev.tabId } : prev);
+          setOpenTabs(prev => prev.map(t => t.tabId === uniqueTabId ? { ...t, ...loadedWithoutTabId, tabId: t.tabId } : t));
         }
       });
     }
   }, [splitCount, activePaneIdx, viewMode]);
 
-  const handleChangeSplitCount = (count: SplitLayoutMode) => {
-    if (count === 1) {
-      // Switching back to Single View: bring currently active file to Pane 0 and reset activePaneIdx = 0
-      if (activeFile) {
-        setPaneActiveFileIds([activeFile.id, null]);
-      }
-      setActivePaneIdx(0);
+  const focusPane = useCallback((paneIdx: 0 | 1) => {
+    setActivePaneIdx(paneIdx);
+    const assignedKey = paneActiveFileIds[paneIdx];
+    if (assignedKey === 'dashboard') {
+      setActiveFile(null);
+      setViewMode('dashboard');
+      return;
     }
-    setSplitCount(count);
-  };
+    const matched = assignedKey
+      ? openTabs.find(t => (t.tabId || t.id) === assignedKey)
+      : undefined;
+    if (matched) {
+      const key = matched.tabId || matched.id;
+      mruTabStackRef.current = [key, ...mruTabStackRef.current.filter(k => k !== key)];
+      setActiveFile(matched);
+      if (viewMode === 'dashboard') {
+        setViewMode('preview');
+      }
+    }
+  }, [paneActiveFileIds, openTabs, viewMode]);
 
-  const handleAssignFileToPane = (paneIdx: number, fileId: string | null) => {
+  const handleChangeSplitCount = useCallback((mode: SplitLayoutMode, targetRightTabKey?: string) => {
+    setMaximizedPaneIdx(null);
+
+    if (mode === 'single') {
+      const keepKey = paneActiveFileIds[activePaneIdx]
+        || (activeFile ? (activeFile.tabId || activeFile.id) : null)
+        || (openTabs[0] ? (openTabs[0].tabId || openTabs[0].id) : null);
+      setPaneActiveFileIds([keepKey, null]);
+      setActivePaneIdx(0);
+      setSplitCount('single');
+      if (keepKey === 'dashboard') {
+        setActiveFile(null);
+        setViewMode('dashboard');
+      } else if (keepKey) {
+        const matched = openTabs.find(t => (t.tabId || t.id) === keepKey);
+        if (matched) {
+          setActiveFile(matched);
+          if (viewMode === 'dashboard') setViewMode('preview');
+        }
+      }
+      return;
+    }
+
+    // Entering 'split' mode: resolve Left (0) and Right (1)
+    const activeKey = activeFile ? (activeFile.tabId || activeFile.id) : null;
+    const isValidOpenKey = (k: string | null | undefined) =>
+      Boolean(k && k !== 'dashboard' && openTabs.some(t => (t.tabId || t.id) === k));
+
+    let leftKey = isValidOpenKey(paneActiveFileIds[0])
+      ? paneActiveFileIds[0]
+      : (isValidOpenKey(activeKey) ? activeKey : (openTabs[0] ? (openTabs[0].tabId || openTabs[0].id) : 'dashboard'));
+
+    let rightKey: string | null = null;
+    if (targetRightTabKey && isValidOpenKey(targetRightTabKey)) {
+      rightKey = targetRightTabKey;
+      // If user clicked "Open in Right Split" on the only tab in Left, keep Left as-is or show it
+      if (leftKey === rightKey) {
+        const otherTab = openTabs.find(t => (t.tabId || t.id) !== rightKey);
+        if (otherTab) leftKey = otherTab.tabId || otherTab.id;
+      }
+    } else if (isValidOpenKey(paneActiveFileIds[1]) && paneActiveFileIds[1] !== leftKey) {
+      rightKey = paneActiveFileIds[1];
+    } else {
+      const mruOther = mruTabStackRef.current.find(k => k !== leftKey && isValidOpenKey(k));
+      const anyOther = openTabs.find(t => (t.tabId || t.id) !== leftKey);
+      rightKey = mruOther || (anyOther ? (anyOther.tabId || anyOther.id) : 'dashboard');
+    }
+
+    setPaneActiveFileIds([leftKey, rightKey]);
+    setSplitCount('split');
+
+    if (targetRightTabKey && rightKey && rightKey !== 'dashboard') {
+      const targetTab = openTabs.find(t => (t.tabId || t.id) === rightKey);
+      if (targetTab) {
+        setActivePaneIdx(1);
+        setActiveFile(targetTab);
+        if (viewMode === 'dashboard') setViewMode('preview');
+      }
+    }
+  }, [paneActiveFileIds, activePaneIdx, activeFile, openTabs, viewMode]);
+
+  const handleSwapSplitPanes = useCallback(() => {
+    setPaneActiveFileIds(prev => [prev[1], prev[0]]);
+    setActivePaneIdx(prev => (prev === 0 ? 1 : 0));
+  }, []);
+
+  const handleCloseSplitPane = useCallback((paneIdx: 0 | 1) => {
+    const keepIdx: 0 | 1 = paneIdx === 0 ? 1 : 0;
+    const keepKey = paneActiveFileIds[keepIdx];
+    setMaximizedPaneIdx(null);
+    setPaneActiveFileIds([keepKey, null]);
+    setActivePaneIdx(0);
+    setSplitCount('single');
+    if (!keepKey || keepKey === 'dashboard') {
+      setActiveFile(null);
+      setViewMode('dashboard');
+    } else {
+      const matched = openTabs.find(t => (t.tabId || t.id) === keepKey);
+      if (matched) {
+        setActiveFile(matched);
+        if (viewMode === 'dashboard') setViewMode('preview');
+      }
+    }
+  }, [paneActiveFileIds, openTabs, viewMode]);
+
+  const handleAssignFileToPane = (paneIdx: 0 | 1, fileId: string | null) => {
     setPaneActiveFileIds(prev => {
-      const next = [...prev];
+      const next: [string | null, string | null] = [prev[0], prev[1]];
       next[paneIdx] = fileId;
       return next;
     });
-    if (fileId) {
-      const matched = openTabs.find(t => t.id === fileId);
+    if (fileId && fileId !== 'dashboard') {
+      const matched = openTabs.find(t => (t.tabId || t.id) === fileId);
       if (matched) {
         setActiveFile(matched);
         ensureFileContentLoaded(matched);
       }
+    } else if (fileId === 'dashboard') {
+      setActiveFile(null);
     }
   };
 
@@ -850,14 +953,16 @@ export function App() {
         }
       }
 
+      setPaneActiveFileIds(panePrev => {
+        const fallbackKey = nextTabs.length > 0 ? (nextTabs[nextTabs.length - 1].tabId || nextTabs[nextTabs.length - 1].id) : 'dashboard';
+        return [
+          (panePrev[0] === actualTabKey || panePrev[0] === tabKey) ? fallbackKey : panePrev[0],
+          (panePrev[1] === actualTabKey || panePrev[1] === tabKey) ? 'dashboard' : panePrev[1]
+        ];
+      });
+
       return nextTabs;
     });
-
-    if (splitCount === 2) {
-      handleChangeSplitCount(1);
-    }
-
-    setPaneActiveFileIds(prev => prev.map(id => id === tabKey ? null : id));
   };
 
   const handleCloseOthers = useCallback((targetTabKey: string) => {
@@ -1010,18 +1115,19 @@ export function App() {
         return;
       }
 
-      // Ctrl+\ -> Toggle Split Screen (Side-by-Side <-> Single)
+      // Ctrl+\ -> Toggle Split Screen (2-Pane Split <-> Single)
       if (mod && !e.altKey && e.key === '\\') {
         e.preventDefault();
-        setSplitCount(prev => (prev === 'single' || prev === 1 ? 'row' : 'single'));
-        setMaximizedPaneIdx(null);
+        handleChangeSplitCount(splitCount === 'single' ? 'split' : 'single');
         return;
       }
 
       // Ctrl+Alt+Right / Left -> Switch Active Focused Pane
       if (mod && e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-        e.preventDefault();
-        setActivePaneIdx(prev => (prev === 0 ? 1 : 0));
+        if (splitCount === 'split') {
+          e.preventDefault();
+          focusPane(activePaneIdx === 0 ? 1 : 0);
+        }
         return;
       }
 
@@ -1054,28 +1160,25 @@ export function App() {
     activeFile,
     openTabs,
     viewMode,
+    splitCount,
     activePaneIdx,
     handleCloseTab,
     handleOpenInNewTab,
     handleRestoreLastClosedTab,
-    handleSelectFile
+    handleSelectFile,
+    handleChangeSplitCount,
+    focusPane
   ]);
 
   const handleCloseAllTabs = useCallback(() => {
     setOpenTabs([]);
     setActiveFile(null);
-    setPaneActiveFileIds([null, null, null, null]);
+    setPaneActiveFileIds([null, null]);
+    setActivePaneIdx(0);
     setSplitCount('single');
     setMaximizedPaneIdx(null);
     setViewMode('dashboard');
   }, []);
-
-  // Enforce automatic single-screen view constraint if only 1 tab is open
-  useEffect(() => {
-    if (openTabs.length <= 1 && splitCount !== 1 && splitCount !== 'single') {
-      setSplitCount('single');
-    }
-  }, [openTabs.length, splitCount]);
 
   // Drag Resizing for Sidebar and Dual Split Screen (60 FPS rAF Throttled)
   useEffect(() => {
@@ -1672,7 +1775,7 @@ export function App() {
             file={file}
             isActive={isTabActive}
             onContentChange={(c) => {
-              if (activeFile?.id === file.id || activeFile?.tabId === file.tabId) handleContentChange(c);
+              if ((activeFile?.tabId || activeFile?.id) === (file.tabId || file.id)) handleContentChange(c);
             }}
             settings={settings}
             onToggleBionic={() => setSettings(prev => ({ ...prev, bionicReading: !prev.bionicReading }))}
@@ -1687,7 +1790,7 @@ export function App() {
             key={key}
             file={file} 
             onContentChange={(c) => {
-              if (activeFile?.id === file.id || activeFile?.tabId === file.tabId) handleContentChange(c);
+              if ((activeFile?.tabId || activeFile?.id) === (file.tabId || file.id)) handleContentChange(c);
             }} 
           />
         );
@@ -1697,7 +1800,7 @@ export function App() {
             key={key}
             file={file} 
             onContentChange={(c) => {
-              if (activeFile?.id === file.id || activeFile?.tabId === file.tabId) handleContentChange(c);
+              if ((activeFile?.tabId || activeFile?.id) === (file.tabId || file.id)) handleContentChange(c);
             }} 
           />
         );
@@ -1707,7 +1810,7 @@ export function App() {
             key={key}
             file={file}
             onContentChange={(c) => {
-              if (activeFile?.id === file.id || activeFile?.tabId === file.tabId) handleContentChange(c);
+              if ((activeFile?.tabId || activeFile?.id) === (file.tabId || file.id)) handleContentChange(c);
             }}
           />
         );
@@ -1726,7 +1829,7 @@ export function App() {
             key={key} 
             file={file} 
             onContentChange={(c) => {
-              if (activeFile?.id === file.id || activeFile?.tabId === file.tabId) handleContentChange(c);
+              if ((activeFile?.tabId || activeFile?.id) === (file.tabId || file.id)) handleContentChange(c);
             }} 
           />
         );
@@ -1747,114 +1850,222 @@ export function App() {
     }
   };
 
-  const renderPaneContainer = (paneIdx: number) => {
+  const renderPaneContainer = (paneIdx: 0 | 1) => {
     let targetFileId = paneActiveFileIds[paneIdx];
     if (!targetFileId) {
       if (paneIdx === 0) {
-        targetFileId = activeFile ? (activeFile.tabId || activeFile.id) : (openTabs.length > 0 ? (openTabs[openTabs.length - 1].tabId || openTabs[openTabs.length - 1].id) : 'dashboard');
+        targetFileId = activeFile
+          ? (activeFile.tabId || activeFile.id)
+          : (openTabs.length > 0 ? (openTabs[openTabs.length - 1].tabId || openTabs[openTabs.length - 1].id) : 'dashboard');
       } else {
-        const fallback = openTabs[paneIdx] || openTabs[openTabs.length - 1] || openTabs[0];
-        targetFileId = fallback ? (fallback.tabId || fallback.id) : 'dashboard';
+        targetFileId = 'dashboard';
       }
     }
 
-    let assignedFile = targetFileId === 'dashboard' ? null : openTabs.find(t => (t.tabId || t.id) === targetFileId);
-    if (!assignedFile && targetFileId !== 'dashboard' && openTabs.length > 0) {
+    let assignedFile = targetFileId === 'dashboard' ? null : openTabs.find(t => (t.tabId || t.id) === targetFileId) || null;
+    if (!assignedFile && targetFileId !== 'dashboard' && paneIdx === 0 && openTabs.length > 0) {
       assignedFile = openTabs[openTabs.length - 1];
     }
+
+    const isSplitMode = splitCount === 'split';
     const isPaneFocused = activePaneIdx === paneIdx;
-    const isMultiPane = splitCount !== 1 && splitCount !== 'single';
+    const paneTitle = assignedFile ? assignedFile.name : 'Dashboard';
 
     return (
-      <div 
+      <div
         key={paneIdx}
-        onClick={() => setActivePaneIdx(paneIdx)}
-        className={isMultiPane ? (isPaneFocused ? "pro-pane-container focused" : "pro-pane-container") : "pro-pane-container-single"}
+        onMouseDown={() => {
+          if (isSplitMode && activePaneIdx !== paneIdx) {
+            focusPane(paneIdx);
+          }
+        }}
+        className={isSplitMode ? (isPaneFocused ? 'pro-pane-container focused' : 'pro-pane-container') : 'pro-pane-container-single'}
         style={{
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
           height: '100%',
           width: '100%',
+          minWidth: 0,
           overflow: 'hidden',
           background: 'var(--bg-main)',
-          borderRadius: isMultiPane ? 6 : 0,
-          border: isMultiPane ? (isPaneFocused ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid rgba(255, 255, 255, 0.05)') : 'none',
-          boxShadow: 'none',
+          borderRadius: isSplitMode ? 8 : 0,
+          border: isSplitMode
+            ? (isPaneFocused ? '1px solid var(--text-muted)' : '1px solid var(--border-color)')
+            : 'none',
           position: 'relative',
           transition: 'border-color 0.15s ease'
         }}
       >
-        {/* Floating Minimalist Pane Controls (VS Code / Obsidian style) */}
-        {isMultiPane && (
-          <button
-            className="pane-maximize-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMaximizedPaneIdx(maximizedPaneIdx === paneIdx ? null : paneIdx);
+        {/* Minimalist Split Pane Header Bar */}
+        {isSplitMode && (
+          <div
+            style={{
+              height: 30,
+              minHeight: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0 8px 0 10px',
+              background: isPaneFocused ? 'var(--bg-surface-elevated)' : 'var(--bg-surface)',
+              borderBottom: '1px solid var(--border-color)',
+              userSelect: 'none',
+              gap: 8,
             }}
-            title={maximizedPaneIdx === paneIdx ? "Restore Split View" : "Maximize Pane"}
           >
-            {maximizedPaneIdx === paneIdx ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-          </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: isPaneFocused ? 'var(--text-primary)' : 'var(--text-muted)',
+                  opacity: isPaneFocused ? 1 : 0.35,
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  fontSize: '0.73rem',
+                  fontWeight: isPaneFocused ? 600 : 500,
+                  color: isPaneFocused ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+                title={assignedFile?.fullPath || paneTitle}
+              >
+                {paneTitle}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSwapSplitPanes();
+                }}
+                style={{ width: 22, height: 22, color: 'var(--text-muted)' }}
+                title="Swap Left & Right Panes"
+              >
+                <ArrowLeftRight size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMaximizedPaneIdx(maximizedPaneIdx === paneIdx ? null : paneIdx);
+                }}
+                style={{ width: 22, height: 22, color: 'var(--text-muted)' }}
+                title={maximizedPaneIdx === paneIdx ? 'Restore Split View' : 'Maximize Pane'}
+              >
+                {maximizedPaneIdx === paneIdx ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseSplitPane(paneIdx);
+                }}
+                style={{ width: 22, height: 22, color: 'var(--text-muted)' }}
+                title="Close This Pane"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
         )}
 
         <div style={{ flex: 1, position: 'relative', overflow: 'hidden', width: '100%', height: '100%' }}>
-          {/* Dashboard view when no active file or dashboard selected */}
-          <div 
-            style={{ 
-              display: 'flex', 
-              flex: 1, 
-              width: '100%', 
-              height: '100%', 
-              flexDirection: 'column',
-              position: 'absolute',
-              inset: 0,
-              overflow: 'hidden',
-              opacity: (!assignedFile || targetFileId === 'dashboard') ? 1 : 0,
-              pointerEvents: (!assignedFile || targetFileId === 'dashboard') ? 'auto' : 'none',
-              visibility: (!assignedFile || targetFileId === 'dashboard') ? 'visible' : 'hidden',
-              zIndex: (!assignedFile || targetFileId === 'dashboard') ? 10 : 1
-            }}
-          >
-            <DashboardOverview 
+          {!isSplitMode ? (
+            <>
+              {/* Dashboard view when no active file or dashboard selected */}
+              <div
+                style={{
+                  display: 'flex',
+                  flex: 1,
+                  width: '100%',
+                  height: '100%',
+                  flexDirection: 'column',
+                  position: 'absolute',
+                  inset: 0,
+                  overflow: 'hidden',
+                  opacity: (!assignedFile || targetFileId === 'dashboard') ? 1 : 0,
+                  pointerEvents: (!assignedFile || targetFileId === 'dashboard') ? 'auto' : 'none',
+                  visibility: (!assignedFile || targetFileId === 'dashboard') ? 'visible' : 'hidden',
+                  zIndex: (!assignedFile || targetFileId === 'dashboard') ? 10 : 1
+                }}
+              >
+                <DashboardOverview
+                  mainDir={mainDir}
+                  onSelectMainDirectory={handleSelectMainDirectory}
+                  onSelectFile={handleSelectFile}
+                  onCreateNewNote={triggerOpenCreateModal}
+                  onCreateFolder={triggerOpenCreateFolderModal}
+                  onToggleFavorite={handleToggleFavorite}
+                  hideDotFolders={settings.hideDotFolders ?? true}
+                />
+              </div>
+
+              {/* Persistent mounted tabs in Single Screen mode */}
+              {openTabs.map(tab => {
+                const tabKey = tab.tabId || tab.id;
+                const isTabActive = Boolean(targetFileId !== 'dashboard' && assignedFile && (assignedFile.tabId || assignedFile.id) === tabKey);
+
+                return (
+                  <div
+                    key={tabKey}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      flex: 1,
+                      width: '100%',
+                      height: '100%',
+                      position: 'absolute',
+                      inset: 0,
+                      overflow: 'hidden',
+                      opacity: isTabActive ? 1 : 0,
+                      pointerEvents: isTabActive ? 'auto' : 'none',
+                      visibility: isTabActive ? 'visible' : 'hidden',
+                      zIndex: isTabActive ? 10 : 1
+                    }}
+                  >
+                    {renderFileViewer(tab, isTabActive)}
+                  </div>
+                );
+              })}
+            </>
+          ) : assignedFile ? (
+            <div
+              key={`split_pane_${paneIdx}_${assignedFile.tabId || assignedFile.id}`}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                width: '100%',
+                height: '100%',
+                overflow: 'hidden',
+              }}
+            >
+              {renderFileViewer(assignedFile, isPaneFocused)}
+            </div>
+          ) : (
+            <DashboardOverview
               mainDir={mainDir}
               onSelectMainDirectory={handleSelectMainDirectory}
-              onSelectFile={handleSelectFile}
+              onSelectFile={(file) => {
+                setActivePaneIdx(paneIdx);
+                handleSelectFile(file);
+              }}
               onCreateNewNote={triggerOpenCreateModal}
               onCreateFolder={triggerOpenCreateFolderModal}
               onToggleFavorite={handleToggleFavorite}
               hideDotFolders={settings.hideDotFolders ?? true}
             />
-          </div>
-
-          {/* Persistent mounted tabs with 0ms DOM visibility switching & layout preservation */}
-          {openTabs.map(tab => {
-            const tabKey = tab.tabId || tab.id;
-            const isTabActive = Boolean(targetFileId !== 'dashboard' && assignedFile && (assignedFile.tabId || assignedFile.id) === tabKey);
-
-            return (
-              <div
-                key={tabKey}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  flex: 1,
-                  width: '100%',
-                  height: '100%',
-                  position: 'absolute',
-                  inset: 0,
-                  overflow: 'hidden',
-                  opacity: isTabActive ? 1 : 0,
-                  pointerEvents: isTabActive ? 'auto' : 'none',
-                  visibility: isTabActive ? 'visible' : 'hidden',
-                  zIndex: isTabActive ? 10 : 1
-                }}
-              >
-                {renderFileViewer(tab, isTabActive)}
-              </div>
-            );
-          })}
+          )}
         </div>
       </div>
     );
@@ -1992,6 +2203,7 @@ export function App() {
           onNewNoteClick={() => setShowQuickSearch(true)}
           onReorderTabs={handleReorderTabs}
           splitCount={splitCount}
+          paneTabIds={paneActiveFileIds}
           onChangeSplitCount={handleChangeSplitCount}
           onMoveTabToWindow={async (file, target) => {
             const ok = await sendTabToTargetWindow(target, file, viewMode);
@@ -2007,45 +2219,21 @@ export function App() {
           }}
         />
 
-        <div style={{ flex: 1, display: 'flex', position: 'relative', overflow: 'hidden', width: '100%', height: '100%', padding: (splitCount !== 1 && splitCount !== 'single') ? 6 : 0 }}>
+        <div style={{ flex: 1, display: 'flex', position: 'relative', overflow: 'hidden', width: '100%', height: '100%', padding: splitCount === 'split' ? 6 : 0, gap: 0 }}>
           {maximizedPaneIdx !== null ? (
-            <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative' }}>
+            <div style={{ flex: 1, width: '100%', height: '100%', minWidth: 0, display: 'flex', position: 'relative' }}>
               {renderPaneContainer(maximizedPaneIdx)}
-              <button
-                onClick={() => setMaximizedPaneIdx(null)}
-                style={{
-                  position: 'absolute',
-                  top: 10,
-                  right: 16,
-                  background: 'rgba(15, 23, 42, 0.85)',
-                  backdropFilter: 'blur(12px)',
-                  border: '1px solid var(--primary)',
-                  color: '#fff',
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  zIndex: 100,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6
-                }}
-              >
-                <Minimize2 size={13} />
-                <span>Restore Layout</span>
-              </button>
             </div>
-          ) : (splitCount === 1 || splitCount === 'single') ? (
+          ) : splitCount === 'single' ? (
             renderPaneContainer(0)
           ) : (
             <>
               {/* Left Pane (Pane 0) */}
-              <div style={{ width: `${splitRatio}%`, height: '100%', display: 'flex', minWidth: 0, overflow: 'hidden' }}>
+              <div style={{ flex: `${splitRatio} 1 0%`, height: '100%', display: 'flex', minWidth: 0, overflow: 'hidden' }}>
                 {renderPaneContainer(0)}
               </div>
 
-              {/* Pro Resizable Splitter Handle */}
+              {/* Resizable Splitter Handle */}
               <div
                 className="pro-split-divider"
                 onMouseDown={(e) => {
@@ -2057,21 +2245,23 @@ export function App() {
                 onDoubleClick={() => setSplitRatio(50)}
                 style={{
                   width: 6,
+                  flexShrink: 0,
                   height: '100%',
                   cursor: 'col-resize',
-                  background: 'var(--border-color)',
+                  background: 'transparent',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   zIndex: 10,
                   userSelect: 'none',
-                  transition: 'background 0.15s ease, box-shadow 0.15s ease'
                 }}
-                title="Drag to resize side-by-side split | Double-click to reset 50/50"
-              />
+                title="Drag to resize split | Double-click to reset 50/50"
+              >
+                <div style={{ width: 2, height: 32, borderRadius: 99, background: 'var(--border-color)' }} />
+              </div>
 
               {/* Right Pane (Pane 1) */}
-              <div style={{ width: `${100 - splitRatio}%`, height: '100%', display: 'flex', minWidth: 0, overflow: 'hidden' }}>
+              <div style={{ flex: `${100 - splitRatio} 1 0%`, height: '100%', display: 'flex', minWidth: 0, overflow: 'hidden' }}>
                 {renderPaneContainer(1)}
               </div>
             </>
