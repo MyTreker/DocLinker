@@ -15,14 +15,20 @@ import {
   Grid,
   RotateCcw as ResetIcon,
   Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
   X
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, type FileState } from '../utils/stateMemory';
 import { isTauriRuntime, decodeImageCraft, type ImageInfoDto } from '../utils/craftViewers';
+import { collectFolderMediaFiles } from '../utils/fileSystem';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
 interface ImageViewerProps {
   file: FileItem;
+  allFiles?: FileItem[];
+  isStandaloneLaunch?: boolean;
 }
 
 type BgMode = 'studio' | 'black' | 'checker';
@@ -47,9 +53,40 @@ function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }
 
-export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
+export const ImageViewer: React.FC<ImageViewerProps> = ({ file, allFiles = [], isStandaloneLaunch = false }) => {
+  const [currentImage, setCurrentImage] = useState<FileItem>(file);
+  useEffect(() => {
+    setCurrentImage(file);
+  }, [file.id, file.fullPath]);
+
+  const galleryImages = useMemo(
+    () => collectFolderMediaFiles(allFiles, currentImage, 'image', isStandaloneLaunch),
+    [allFiles, currentImage, isStandaloneLaunch]
+  );
+
+  const currentGalleryIdx = useMemo(() => {
+    const idx = galleryImages.findIndex(
+      (item) =>
+        (currentImage.fullPath && item.fullPath === currentImage.fullPath) ||
+        item.id === currentImage.id
+    );
+    return idx >= 0 ? idx : 0;
+  }, [galleryImages, currentImage]);
+
+  const goPrevImage = useCallback(() => {
+    if (galleryImages.length <= 1) return;
+    const nextIdx = (currentGalleryIdx - 1 + galleryImages.length) % galleryImages.length;
+    setCurrentImage(galleryImages[nextIdx]);
+  }, [galleryImages, currentGalleryIdx]);
+
+  const goNextImage = useCallback(() => {
+    if (galleryImages.length <= 1) return;
+    const nextIdx = (currentGalleryIdx + 1) % galleryImages.length;
+    setCurrentImage(galleryImages[nextIdx]);
+  }, [galleryImages, currentGalleryIdx]);
+
   const isDuplicateTab = Boolean(file.isDuplicate || (file.tabId && file.tabId.includes('_dup_')));
-  const fileKey = file.fullPath || file.id;
+  const fileKey = currentImage.fullPath || currentImage.id;
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -98,7 +135,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
     setFlipH(false);
     setFlipV(false);
     setAdjustments(DEFAULT_ADJUSTMENTS);
-  }, [file.id, fileKey, isDuplicateTab]);
+  }, [currentImage.id, fileKey, isDuplicateTab]);
 
   // Load image source (PhotoCraft in Tauri or Blob/URL fallback)
   useEffect(() => {
@@ -107,8 +144,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
     setCraftMeta(null);
     setNaturalSize({ w: 0, h: 0 });
 
-    if (isTauriRuntime() && file.fullPath) {
-      decodeImageCraft(file.fullPath)
+    if (isTauriRuntime() && currentImage.fullPath) {
+      decodeImageCraft(currentImage.fullPath)
         .then((info) => {
           if (!cancelled) {
             setCraftMeta(info);
@@ -118,19 +155,19 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
         })
         .catch(() => {
           if (!cancelled) {
-            if (file.url) setObjectUrl(file.url);
-            else if (file.arrayBuffer) {
-              const blob = new Blob([file.arrayBuffer], { type: `image/${file.extension || 'png'}` });
+            if (currentImage.url) setObjectUrl(currentImage.url);
+            else if (currentImage.arrayBuffer) {
+              const blob = new Blob([currentImage.arrayBuffer], { type: `image/${currentImage.extension || 'png'}` });
               url = URL.createObjectURL(blob);
               setObjectUrl(url);
             }
           }
         });
     } else {
-      if (file.url) {
-        url = file.url;
-      } else if (file.arrayBuffer) {
-        const blob = new Blob([file.arrayBuffer], { type: `image/${file.extension || 'png'}` });
+      if (currentImage.url) {
+        url = currentImage.url;
+      } else if (currentImage.arrayBuffer) {
+        const blob = new Blob([currentImage.arrayBuffer], { type: `image/${currentImage.extension || 'png'}` });
         url = URL.createObjectURL(blob);
       }
       setObjectUrl(url);
@@ -138,11 +175,11 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
 
     return () => {
       cancelled = true;
-      if (url && !file.url) {
+      if (url && !currentImage.url) {
         URL.revokeObjectURL(url);
       }
     };
-  }, [file]);
+  }, [currentImage]);
 
   // Observe stage size for accurate Fit-to-Screen scaling
   useEffect(() => {
@@ -236,19 +273,11 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
     setAdjustments(DEFAULT_ADJUSTMENTS);
   }, []);
 
-  // Wheel zoom anchored at cursor
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      const current = zoomMode === 'fit' ? fitZoom : zoom;
-      applyZoom(current * factor, e.clientX, e.clientY);
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [applyZoom, zoomMode, fitZoom, zoom]);
+  // Wheel & 2-finger trackpad/touch pinch zoom anchored at cursor
+  usePinchZoom(stageRef, (factor, clientX, clientY) => {
+    const current = zoomMode === 'fit' ? fitZoom : zoom;
+    applyZoom(current * factor, clientX, clientY);
+  }, false);
 
   // Pointer drag panning
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -318,6 +347,16 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         setIsFullscreen((prev) => !prev);
+      } else if (e.key === 'ArrowLeft') {
+        if (galleryImages.length > 1) {
+          e.preventDefault();
+          goPrevImage();
+        }
+      } else if (e.key === 'ArrowRight') {
+        if (galleryImages.length > 1) {
+          e.preventDefault();
+          goNextImage();
+        }
       } else if (e.key === 'Escape') {
         if (showAdjustments) setShowAdjustments(false);
         else if (isFullscreen) setIsFullscreen(false);
@@ -325,7 +364,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleZoomIn, handleZoomOut, handleFit, handleActualSize, isFullscreen, showAdjustments]);
+  }, [handleZoomIn, handleZoomOut, handleFit, handleActualSize, isFullscreen, showAdjustments, galleryImages.length, goPrevImage, goNextImage]);
 
   const filterCss = useMemo(() => {
     const parts = [
@@ -606,6 +645,20 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
 
         {/* Bottom Floating Control Pill */}
         <div className="photo-pro-toolbar">
+          {galleryImages.length > 1 && (
+            <>
+              <button type="button" className="photo-pro-btn" onClick={goPrevImage} title="Previous Image (Left Arrow)">
+                <ChevronLeft size={15} />
+              </button>
+              <span style={{ fontSize: '0.73rem', fontWeight: 600, color: '#d4d4d8', minWidth: 40, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+                {currentGalleryIdx + 1} / {galleryImages.length}
+              </span>
+              <button type="button" className="photo-pro-btn" onClick={goNextImage} title="Next Image (Right Arrow)">
+                <ChevronRight size={15} />
+              </button>
+              <div className="photo-pro-sep" />
+            </>
+          )}
           <button type="button" className="photo-pro-btn" onClick={handleZoomOut} title="Zoom Out (-)">
             <ZoomOut size={15} />
           </button>
@@ -743,10 +796,10 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
 
           <div className="photo-pro-meta-grid">
             <span className="photo-pro-meta-k">File</span>
-            <span className="photo-pro-meta-v">{file.name}</span>
+            <span className="photo-pro-meta-v">{currentImage.name}</span>
 
             <span className="photo-pro-meta-k">Format</span>
-            <span className="photo-pro-meta-v">{(file.extension || 'IMG').toUpperCase()}</span>
+            <span className="photo-pro-meta-v">{(currentImage.extension || 'IMG').toUpperCase()}</span>
 
             <span className="photo-pro-meta-k">Dimensions</span>
             <span className="photo-pro-meta-v">
@@ -778,11 +831,11 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ file }) => {
               </>
             )}
 
-            {file.fullPath && (
+            {currentImage.fullPath && (
               <>
                 <span className="photo-pro-meta-k">Location</span>
                 <span className="photo-pro-meta-v" style={{ fontSize: '0.68rem', color: '#9ca3af' }}>
-                  {file.fullPath}
+                  {currentImage.fullPath}
                 </span>
               </>
             )}

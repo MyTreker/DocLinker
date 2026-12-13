@@ -535,3 +535,50 @@ export async function removeVaultFromSavedList(vaultPath: string): Promise<{ all
   }
 }
 
+export function collectFolderMediaFiles(
+  allFiles: FileItem[],
+  current: FileItem,
+  targetType: 'image' | 'audio' | 'video',
+  includeSubfolders: boolean
+): FileItem[] {
+  const normPath = (p?: string) => (p || '').replace(/\\/g, '/').toLowerCase();
+  const folderOf = (item: FileItem) => {
+    const raw = normPath(item.fullPath || item.path);
+    const idx = raw.lastIndexOf('/');
+    return idx >= 0 ? raw.slice(0, idx) : '';
+  };
+
+  const targetFolder = folderOf(current);
+  const collected: FileItem[] = [];
+  const seen = new Set<string>();
+
+  const walk = (items: FileItem[]) => {
+    for (const item of items) {
+      if (item.type === 'folder' && item.children) {
+        walk(item.children);
+        continue;
+      }
+      if (item.type === 'folder') continue;
+      const detected = getFileType(item.name).type;
+      if (detected !== targetType && item.type !== targetType) continue;
+      if (!includeSubfolders && folderOf(item) !== targetFolder) continue;
+
+      const key = normPath(item.fullPath || item.path) || item.id;
+      if (!seen.has(key)) {
+        seen.add(key);
+        collected.push(item);
+      }
+    }
+  };
+
+  walk(allFiles);
+  collected.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+  const currentKey = normPath(current.fullPath || current.path) || current.id;
+  if (!seen.has(currentKey)) {
+    return [current, ...collected];
+  }
+  return collected;
+}
+
+

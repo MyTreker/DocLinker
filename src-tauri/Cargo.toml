@@ -36,6 +36,7 @@ craft-media = { path = "vendor/craft-libs/crates/media" }
 hayro = { path = "vendor/craft-libs/vendor/hayro" }
 hayro-interpret = { path = "vendor/craft-libs/vendor/hayro-interpret" }
 hayro-syntax = { path = "vendor/craft-libs/vendor/hayro-syntax" }
+kurbo = { path = "vendor/craft-libs/vendor/kurbo" }
 
 # WordCraft exact page layout & rasterizer (storytold/wordcraft)
 wordcraft-geom = { path = "vendor/wordcraft/crates/geom" }

@@ -3510,6 +3510,7 @@ dependencies = [
  "hayro",
  "hayro-interpret",
  "hayro-syntax",
+ "kurbo",
  "notify",
  "open",
  "png 0.17.16",

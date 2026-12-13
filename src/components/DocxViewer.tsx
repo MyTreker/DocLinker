@@ -9,6 +9,10 @@ import {
   Moon,
   BookOpen,
   ExternalLink,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, type FileState } from '../utils/stateMemory';
@@ -16,9 +20,15 @@ import {
   isTauriRuntime,
   inspectDocxPagesCraft,
   renderDocxPageCraft,
+  getDocxPageTextCraft,
+  searchDocxCraft,
   type PdfPageInfo,
+  type PageTextSpanDto,
+  type PdfSearchMatchDto,
 } from '../utils/craftViewers';
 import { printHtmlDocument, printPngPages } from '../utils/printDocument';
+import { CraftTextOverlay } from './CraftTextOverlay';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
 interface DocxViewerProps {
   file: FileItem;
@@ -29,6 +39,9 @@ interface WordCraftPageImageProps {
   page: PdfPageInfo;
   zoom: number;
   paperTheme: 'light' | 'dark' | 'sepia';
+  matches?: PdfSearchMatchDto[];
+  activeMatchIndexOnPage?: number | null;
+  pageRef?: (el: HTMLDivElement | null) => void;
 }
 
 const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
@@ -36,8 +49,12 @@ const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
   page,
   zoom,
   paperTheme,
+  matches = [],
+  activeMatchIndexOnPage = null,
+  pageRef,
 }) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [textSpans, setTextSpans] = useState<PageTextSpanDto[]>([]);
   const [renderErr, setRenderErr] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState<boolean>(page.index < 2);
@@ -60,11 +77,24 @@ const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
   useEffect(() => {
     if (!isVisible) return;
     let cancelled = false;
+    getDocxPageTextCraft(filePath, page.index)
+      .then((spans) => {
+        if (!cancelled) setTextSpans(spans);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath, page.index, isVisible]);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    let cancelled = false;
     let createdUrl: string | null = null;
     setRenderErr(null);
 
     const pixelRatio = Math.min(2, window.devicePixelRatio || 1.25);
-    const renderScale = Math.min(4.5, Math.max(1.5, 1.3333 * (zoom / 100) * pixelRatio));
+    const renderScale = Math.min(6.0, Math.max(1.5, 1.3333 * (zoom / 100) * pixelRatio));
 
     const timer = setTimeout(() => {
       renderDocxPageCraft(filePath, page.index, renderScale, paperTheme)
@@ -99,10 +129,14 @@ const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
 
   const widthPx = Math.round((page.width || 612) * 1.3333 * (zoom / 100));
   const aspectRatio = (page.height || 792) / (page.width || 612);
+  const scaleFactor = widthPx / (page.width || 612);
 
   return (
     <div
-      ref={containerRef}
+      ref={(el) => {
+        (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        pageRef?.(el);
+      }}
       style={{
         width: `${widthPx}px`,
         maxWidth: zoom <= 100 ? '100%' : 'none',
@@ -116,14 +150,45 @@ const WordCraftPageImage: React.FC<WordCraftPageImageProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        position: 'relative',
       }}
     >
+      {matches.map((m) => {
+        const isActive = activeMatchIndexOnPage === m.matchIndex;
+        return (
+          <div
+            key={`docx-hl-${page.index}-${m.matchIndex}`}
+            style={{
+              position: 'absolute',
+              left: `${m.xPct}%`,
+              top: `${m.yPct}%`,
+              width: `${m.wPct}%`,
+              height: `${m.hPct}%`,
+              background: isActive ? 'rgba(249, 115, 22, 0.45)' : 'rgba(250, 204, 21, 0.34)',
+              outline: isActive ? '2px solid #f97316' : 'none',
+              borderRadius: 2,
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          />
+        );
+      })}
       {imgUrl ? (
-        <img
-          src={imgUrl}
-          alt={`Page ${page.index + 1}`}
-          style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 3 }}
-        />
+        <>
+          <img
+            src={imgUrl}
+            alt={`Page ${page.index + 1}`}
+            draggable={false}
+            style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 3, userSelect: 'none', pointerEvents: 'none' }}
+          />
+          {textSpans.length > 0 && (
+            <CraftTextOverlay
+              spans={textSpans}
+              pageWidthPx={widthPx}
+              scaleFactor={scaleFactor}
+            />
+          )}
+        </>
       ) : renderErr ? (
         <span style={{ fontSize: '0.78rem', color: '#ef4444', padding: 16 }}>{renderErr}</span>
       ) : (
@@ -147,12 +212,18 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
   const [zoom, setZoom] = useState<number>(() => {
     if (isDuplicateTab) return 100;
     const saved = getFileState(fileKey);
-    return saved.zoom && saved.zoom >= 60 && saved.zoom <= 180 ? saved.zoom : 100;
+    return saved.zoom && saved.zoom >= 60 && saved.zoom <= 250 ? saved.zoom : 100;
   });
   const [paperTheme, setPaperTheme] = useState<'light' | 'dark' | 'sepia'>('light');
   const [printing, setPrinting] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<PdfSearchMatchDto[]>([]);
+  const [currentMatchIdx, setCurrentMatchIdx] = useState<number>(0);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const isRestoringRef = useRef<boolean>(true);
   const currentScrollTopRef = useRef<number>(0);
   const zoomRef = useRef<number>(zoom);
@@ -264,13 +335,69 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
     };
   }, [fileKey, isDuplicateTab]);
 
+  const jumpToPage = (pageNum: number) => {
+    const el = pageRefs.current.get(pageNum);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  useEffect(() => {
+    if (!searchQuery.trim() || !isTauriRuntime() || !file.fullPath || exactPages.length === 0) {
+      setSearchResults([]);
+      setCurrentMatchIdx(0);
+      setIsSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchDocxCraft(file.fullPath!, searchQuery.trim());
+        if (!cancelled) {
+          setSearchResults(res);
+          setCurrentMatchIdx(0);
+          setIsSearching(false);
+          if (res.length > 0) jumpToPage(res[0].pageNumber);
+        }
+      } catch {
+        if (!cancelled) setIsSearching(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, file.fullPath, exactPages.length]);
+
+  const handleNextMatch = () => {
+    if (searchResults.length === 0) return;
+    const nextIdx = (currentMatchIdx + 1) % searchResults.length;
+    setCurrentMatchIdx(nextIdx);
+    jumpToPage(searchResults[nextIdx].pageNumber);
+  };
+
+  const handlePrevMatch = () => {
+    if (searchResults.length === 0) return;
+    const prevIdx = (currentMatchIdx - 1 + searchResults.length) % searchResults.length;
+    setCurrentMatchIdx(prevIdx);
+    jumpToPage(searchResults[prevIdx].pageNumber);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
       if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
       if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
-        setZoom((z) => Math.min(180, z + 15));
+        setZoom((z) => Math.min(250, z + 15));
       } else if ((e.ctrlKey || e.metaKey) && e.key === '-') {
         e.preventDefault();
         setZoom((z) => Math.max(60, z - 15));
@@ -279,6 +406,10 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  usePinchZoom(scrollContainerRef, (factor) => {
+    setZoom((z) => Math.min(250, Math.max(60, Math.round(z * factor))));
+  }, true);
 
   const cyclePaperTheme = () => {
     setPaperTheme((t) => (t === 'light' ? 'dark' : t === 'dark' ? 'sepia' : 'light'));
@@ -327,6 +458,64 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
         </div>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {/* Search Bar */}
+          {exactPages.length > 0 && (
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search size={13} style={{ position: 'absolute', left: 9, color: 'var(--text-dim)' }} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="csv-search-input"
+                style={{ paddingLeft: 28, paddingRight: searchQuery ? 78 : 24, width: 180, fontSize: '0.78rem' }}
+                placeholder="Search doc (Ctrl+F)..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (e.shiftKey) handlePrevMatch();
+                    else handleNextMatch();
+                  } else if (e.key === 'Escape') {
+                    setSearchQuery('');
+                    searchInputRef.current?.blur();
+                  }
+                }}
+              />
+              {searchQuery && (
+                <div style={{ position: 'absolute', right: 6, display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <span style={{ fontSize: '0.66rem', fontWeight: 700, color: searchResults.length > 0 ? '#3b82f6' : 'var(--text-muted)' }}>
+                    {isSearching ? '...' : searchResults.length > 0 ? `${currentMatchIdx + 1}/${searchResults.length}` : '0/0'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 18, height: 18 }}
+                    onClick={handlePrevMatch}
+                    disabled={searchResults.length === 0}
+                    title="Previous Match"
+                  >
+                    <ChevronUp size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 18, height: 18 }}
+                    onClick={handleNextMatch}
+                    disabled={searchResults.length === 0}
+                    title="Next Match"
+                  >
+                    <ChevronDown size={12} />
+                  </button>
+                  <X
+                    size={12}
+                    style={{ cursor: 'pointer', color: 'var(--text-dim)', marginLeft: 2 }}
+                    onClick={() => setSearchQuery('')}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <button className="btn-icon" style={{ width: 22, height: 22 }} onClick={() => setZoom((z) => Math.max(60, z - 15))} title="Zoom Out">
               <ZoomOut size={13} />
@@ -338,7 +527,7 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
             >
               {zoom}%
             </span>
-            <button className="btn-icon" style={{ width: 22, height: 22 }} onClick={() => setZoom((z) => Math.min(180, z + 15))} title="Zoom In">
+            <button className="btn-icon" style={{ width: 22, height: 22 }} onClick={() => setZoom((z) => Math.min(250, z + 15))} title="Zoom In">
               <ZoomIn size={13} />
             </button>
           </div>
@@ -391,15 +580,28 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
             <p style={{ fontWeight: 700 }}>{error}</p>
           </div>
         ) : exactPages.length > 0 && file.fullPath ? (
-          exactPages.map((pg) => (
-            <WordCraftPageImage
-              key={`${file.id}-exact-${pg.index}`}
-              filePath={file.fullPath!}
-              page={pg}
-              zoom={zoom}
-              paperTheme={paperTheme}
-            />
-          ))
+          exactPages.map((pg) => {
+            const pageNum = pg.index + 1;
+            const pageMatches = searchResults.filter((m) => m.pageNumber === pageNum);
+            const activeMatch = searchResults[currentMatchIdx];
+            const activeMatchIndexOnPage =
+              activeMatch && activeMatch.pageNumber === pageNum ? activeMatch.matchIndex : null;
+            return (
+              <WordCraftPageImage
+                key={`${file.id}-exact-${pg.index}`}
+                filePath={file.fullPath!}
+                page={pg}
+                zoom={zoom}
+                paperTheme={paperTheme}
+                matches={pageMatches}
+                activeMatchIndexOnPage={activeMatchIndexOnPage}
+                pageRef={(el) => {
+                  if (el) pageRefs.current.set(pageNum, el);
+                  else pageRefs.current.delete(pageNum);
+                }}
+              />
+            );
+          })
         ) : (
           <div
             style={{

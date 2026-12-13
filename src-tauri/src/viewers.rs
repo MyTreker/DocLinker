@@ -153,7 +153,7 @@ pub async fn render_pdf_page(
             _ => (WHITE, None),
         };
 
-        let clamped_scale = scale.clamp(0.25, 3.0);
+        let clamped_scale = scale.clamp(0.25, 6.0);
         let cache = RenderCache::new();
         let interpreter_settings = InterpreterSettings::default();
         let render_settings = RenderSettings {
@@ -188,6 +188,280 @@ pub async fn render_pdf_page(
     })
     .await
     .map_err(|e| format!("PDF render task failed: {e}"))?
+}
+
+struct PdfGlyphItem {
+    text: String,
+    x: f64,
+    top_y: f64,
+    baseline_y: f64,
+    width: f64,
+    height: f64,
+    rot_deg: f64,
+}
+
+struct PdfTextExtractorDevice {
+    glyphs: Vec<PdfGlyphItem>,
+}
+
+impl<'a> hayro::hayro_interpret::Device<'a> for PdfTextExtractorDevice {
+    fn set_soft_mask(&mut self, _mask: Option<hayro::hayro_interpret::SoftMask<'a>>) {}
+    fn set_blend_mode(&mut self, _blend_mode: hayro::hayro_interpret::BlendMode) {}
+    fn draw_path(
+        &mut self,
+        _path: &kurbo::BezPath,
+        _transform: kurbo::Affine,
+        _paint: &hayro::hayro_interpret::Paint<'a>,
+        _draw_mode: &hayro::hayro_interpret::PathDrawMode,
+    ) {
+    }
+    fn push_clip_path(&mut self, _clip_path: &hayro::hayro_interpret::ClipPath) {}
+    fn push_transparency_group(
+        &mut self,
+        _opacity: f32,
+        _mask: Option<hayro::hayro_interpret::SoftMask<'a>>,
+        _blend_mode: hayro::hayro_interpret::BlendMode,
+    ) {
+    }
+    fn draw_image(
+        &mut self,
+        _image: hayro::hayro_interpret::Image<'a, '_>,
+        _transform: kurbo::Affine,
+    ) {
+    }
+    fn pop_clip_path(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+    fn draw_glyph(
+        &mut self,
+        glyph: &hayro::hayro_interpret::font::Glyph<'a>,
+        transform: kurbo::Affine,
+        glyph_transform: kurbo::Affine,
+        _paint: &hayro::hayro_interpret::Paint<'a>,
+        draw_mode: &hayro::hayro_interpret::GlyphDrawMode,
+    ) {
+        if matches!(draw_mode, hayro::hayro_interpret::GlyphDrawMode::Clip) {
+            return;
+        }
+        let Some(uni) = glyph.as_unicode() else {
+            return;
+        };
+        let text = match uni {
+            hayro::hayro_interpret::hayro_cmap::BfString::Char(ch) => ch.to_string(),
+            hayro::hayro_interpret::hayro_cmap::BfString::String(s) => s,
+        };
+        if text.is_empty() || text.chars().all(|c| c == '\0') {
+            return;
+        }
+        let combined = transform * glyph_transform;
+        let adv_units = match glyph {
+            hayro::hayro_interpret::font::Glyph::Outline(g) => {
+                g.advance_width().unwrap_or(500.0) as f64
+            }
+            hayro::hayro_interpret::font::Glyph::Type3(_) => 500.0,
+        };
+        let p0 = combined * kurbo::Point::new(0.0, 0.0);
+        let p1 = combined * kurbo::Point::new(adv_units, 0.0);
+        let p_top = combined * kurbo::Point::new(0.0, 700.0);
+        let p_bot = combined * kurbo::Point::new(0.0, -200.0);
+        let width = p1.distance(p0).max(1.0);
+        let font_h = p_bot.distance(p_top).max(4.0);
+        let rot_deg = (p1.y - p0.y).atan2(p1.x - p0.x).to_degrees();
+        self.glyphs.push(PdfGlyphItem {
+            text,
+            x: p_top.x,
+            top_y: p_top.y,
+            baseline_y: p0.y,
+            width,
+            height: font_h,
+            rot_deg,
+        });
+    }
+}
+
+fn extract_pdf_page_spans_sync(page: &hayro::hayro_syntax::page::Page<'_>) -> Vec<PageTextSpanDto> {
+    use hayro::hayro_interpret::TransformExt as _;
+    let (pw, ph) = page.render_dimensions();
+    let page_w = (pw as f64).max(1.0);
+    let page_h = (ph as f64).max(1.0);
+
+    let interp_cache = hayro::hayro_interpret::InterpreterCache::new();
+    let interp_settings = InterpreterSettings::default();
+    let mut ctx = hayro::hayro_interpret::Context::new(
+        page.initial_transform(true).to_kurbo(),
+        kurbo::Rect::new(0.0, 0.0, page_w, page_h),
+        &interp_cache,
+        page.xref(),
+        interp_settings,
+    );
+    let mut device = PdfTextExtractorDevice { glyphs: Vec::new() };
+    hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut device);
+
+    let mut spans: Vec<PageTextSpanDto> = Vec::new();
+    let mut cur_text = String::new();
+    let mut cur_x = 0.0_f64;
+    let mut cur_end_x = 0.0_f64;
+    let mut cur_top_y = 0.0_f64;
+    let mut cur_base_y = 0.0_f64;
+    let mut cur_h = 0.0_f64;
+    let mut cur_rot = 0.0_f64;
+
+    let flush = |spans: &mut Vec<PageTextSpanDto>,
+                 text: &mut String,
+                 x: f64,
+                 end_x: f64,
+                 top_y: f64,
+                 h: f64,
+                 rot: f64| {
+        if !text.trim().is_empty() {
+            spans.push(PageTextSpanDto {
+                text: std::mem::take(text),
+                x_pct: ((x / page_w) * 100.0) as f32,
+                y_pct: ((top_y / page_h) * 100.0) as f32,
+                w_pct: (((end_x - x).max(4.0) / page_w) * 100.0) as f32,
+                h_pct: ((h / page_h) * 100.0) as f32,
+                font_size_pt: (h * 0.88) as f32,
+                rotation_deg: rot as f32,
+            });
+        } else {
+            text.clear();
+        }
+    };
+
+    for g in device.glyphs {
+        if cur_text.is_empty() {
+            cur_text.push_str(&g.text);
+            cur_x = g.x;
+            cur_end_x = g.x + g.width;
+            cur_top_y = g.top_y;
+            cur_base_y = g.baseline_y;
+            cur_h = g.height;
+            cur_rot = g.rot_deg;
+            continue;
+        }
+
+        let same_line = (g.baseline_y - cur_base_y).abs() <= cur_h * 0.45
+            && (g.rot_deg - cur_rot).abs() < 2.0
+            && g.x >= cur_end_x - cur_h * 0.35
+            && g.x <= cur_end_x + cur_h * 1.6;
+
+        if same_line {
+            if g.x - cur_end_x > cur_h * 0.22
+                && !cur_text.ends_with(' ')
+                && !g.text.starts_with(' ')
+            {
+                cur_text.push(' ');
+            }
+            cur_text.push_str(&g.text);
+            cur_end_x = (g.x + g.width).max(cur_end_x);
+            cur_top_y = cur_top_y.min(g.top_y);
+            cur_h = cur_h.max(g.height);
+        } else {
+            flush(&mut spans, &mut cur_text, cur_x, cur_end_x, cur_top_y, cur_h, cur_rot);
+            cur_text.push_str(&g.text);
+            cur_x = g.x;
+            cur_end_x = g.x + g.width;
+            cur_top_y = g.top_y;
+            cur_base_y = g.baseline_y;
+            cur_h = g.height;
+            cur_rot = g.rot_deg;
+        }
+    }
+    flush(&mut spans, &mut cur_text, cur_x, cur_end_x, cur_top_y, cur_h, cur_rot);
+    spans
+}
+
+#[tauri::command]
+pub async fn get_pdf_page_text(
+    pdf_cache: State<'_, PdfCache>,
+    file_path: String,
+    page_index: usize,
+) -> Result<Vec<PageTextSpanDto>, String> {
+    let bytes = pdf_cache.get_or_load_bytes(&file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let pdf = Pdf::new(bytes)
+            .map_err(|_| "Failed to parse PDF (encrypted or invalid PDF)".to_string())?;
+        let page = pdf
+            .pages()
+            .get(page_index)
+            .ok_or_else(|| format!("Page index {page_index} out of bounds"))?;
+        Ok(extract_pdf_page_spans_sync(page))
+    })
+    .await
+    .map_err(|e| format!("PDF text task failed: {e}"))?
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfSearchMatchDto {
+    pub page_number: usize,
+    pub match_index: usize,
+    pub x_pct: f32,
+    pub y_pct: f32,
+    pub w_pct: f32,
+    pub h_pct: f32,
+    pub rotation_deg: f32,
+}
+
+fn find_matches_in_spans(
+    spans: &[PageTextSpanDto],
+    page_number: usize,
+    q_lower: &str,
+    q_chars: usize,
+    results: &mut Vec<PdfSearchMatchDto>,
+) {
+    let mut match_idx_on_page = 0_usize;
+    for sp in spans {
+        let sp_lower = sp.text.to_lowercase();
+        let total_chars = sp_lower.chars().count().max(1);
+        let mut search_from = 0_usize;
+        while let Some(rel_byte) = sp_lower[search_from..].find(q_lower) {
+            let abs_byte = search_from + rel_byte;
+            let char_start = sp_lower[..abs_byte].chars().count();
+            let char_end = (char_start + q_chars).min(total_chars);
+            let f0 = (char_start as f32) / (total_chars as f32);
+            let f1 = (char_end as f32) / (total_chars as f32);
+
+            results.push(PdfSearchMatchDto {
+                page_number,
+                match_index: match_idx_on_page,
+                x_pct: sp.x_pct + sp.w_pct * f0,
+                y_pct: sp.y_pct,
+                w_pct: (sp.w_pct * (f1 - f0)).max(0.5),
+                h_pct: sp.h_pct,
+                rotation_deg: sp.rotation_deg,
+            });
+            match_idx_on_page += 1;
+            search_from = abs_byte + q_lower.len();
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn search_pdf(
+    pdf_cache: State<'_, PdfCache>,
+    file_path: String,
+    query: String,
+) -> Result<Vec<PdfSearchMatchDto>, String> {
+    let q_lower = query.trim().to_lowercase();
+    if q_lower.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bytes = pdf_cache.get_or_load_bytes(&file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let pdf = Pdf::new(bytes)
+            .map_err(|_| "Failed to parse PDF (encrypted or invalid PDF)".to_string())?;
+        let mut results = Vec::new();
+        let q_chars = q_lower.chars().count().max(1);
+
+        for (p_idx, page) in pdf.pages().iter().enumerate() {
+            let spans = extract_pdf_page_spans_sync(page);
+            find_matches_in_spans(&spans, p_idx + 1, &q_lower, q_chars, &mut results);
+        }
+
+        Ok(results)
+    })
+    .await
+    .map_err(|e| format!("PDF search task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -635,7 +909,7 @@ pub async fn render_docx_page(
             .pages
             .get(page_index)
             .ok_or_else(|| format!("DOCX page index {page_index} out of bounds"))?;
-        let clamped_scale = scale.clamp(0.5, 3.0);
+        let clamped_scale = scale.clamp(0.5, 6.0);
         let mode = reading_mode.unwrap_or_else(|| "light".to_string());
         let mut opts = wordcraft_render::RenderOptions::default();
         match mode.as_str() {
@@ -652,6 +926,136 @@ pub async fn render_docx_page(
     })
     .await
     .map_err(|e| format!("DOCX render task failed: {e}"))?
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageTextSpanDto {
+    pub text: String,
+    pub x_pct: f32,
+    pub y_pct: f32,
+    pub w_pct: f32,
+    pub h_pct: f32,
+    pub font_size_pt: f32,
+    pub rotation_deg: f32,
+}
+
+fn collect_docx_placed_text(
+    doc: &wordcraft_doc::Document,
+    items: &[wordcraft_layout::Placed],
+    page_w: f32,
+    page_h: f32,
+    out: &mut Vec<PageTextSpanDto>,
+) {
+    for item in items {
+        match item {
+            wordcraft_layout::Placed::Lines {
+                story,
+                path,
+                para,
+                l0,
+                l1,
+                x,
+                y,
+                ..
+            } => {
+                let Some(doc_para) = doc.para(*story, path) else {
+                    continue;
+                };
+                let full_text = &doc_para.text;
+                let base_top = para.lines.get(*l0).map(|l| l.top).unwrap_or(0.0);
+                let end_idx = (*l1).min(para.lines.len());
+                for line in &para.lines[*l0..end_idx] {
+                    let start = line.start.min(full_text.len());
+                    let stop = line.stop.min(full_text.len());
+                    if start >= stop
+                        || !full_text.is_char_boundary(start)
+                        || !full_text.is_char_boundary(stop)
+                    {
+                        continue;
+                    }
+                    let cleaned = full_text[start..stop]
+                        .replace(['\u{FFFC}', '\u{000C}', '\r', '\n'], "");
+                    if cleaned.trim().is_empty() {
+                        continue;
+                    }
+                    let line_x = *x + line.cl_left(line.c0).unwrap_or(line.left);
+                    let line_end_x = *x + line.end_x();
+                    let line_w = (line_end_x - line_x).max(6.0);
+                    let text_h = (line.text_asc + line.text_desc).max(8.0);
+                    let line_y = *y + (line.baseline - line.text_asc - base_top);
+                    out.push(PageTextSpanDto {
+                        text: cleaned,
+                        x_pct: (line_x / page_w) * 100.0,
+                        y_pct: (line_y / page_h) * 100.0,
+                        w_pct: (line_w / page_w) * 100.0,
+                        h_pct: (text_h / page_h) * 100.0,
+                        font_size_pt: text_h * 0.88,
+                        rotation_deg: 0.0,
+                    });
+                }
+            }
+            wordcraft_layout::Placed::Clip { items: inner, .. } => {
+                collect_docx_placed_text(doc, inner, page_w, page_h, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn extract_docx_page_spans_sync(
+    doc: &wordcraft_doc::Document,
+    page: &wordcraft_layout::Page,
+) -> Vec<PageTextSpanDto> {
+    let page_w = page.w.max(1.0);
+    let page_h = page.h.max(1.0);
+    let mut out = Vec::new();
+    collect_docx_placed_text(doc, &page.header, page_w, page_h, &mut out);
+    collect_docx_placed_text(doc, &page.items, page_w, page_h, &mut out);
+    collect_docx_placed_text(doc, &page.footer, page_w, page_h, &mut out);
+    out
+}
+
+#[tauri::command]
+pub async fn get_docx_page_text(
+    cache: State<'_, DocxRenderCache>,
+    file_path: String,
+    page_index: usize,
+) -> Result<Vec<PageTextSpanDto>, String> {
+    let (doc, doc_layout) = cache.get_or_layout(&file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let page = doc_layout
+            .pages
+            .get(page_index)
+            .ok_or_else(|| format!("DOCX page index {page_index} out of bounds"))?;
+        Ok(extract_docx_page_spans_sync(&doc, page))
+    })
+    .await
+    .map_err(|e| format!("DOCX text task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn search_docx(
+    cache: State<'_, DocxRenderCache>,
+    file_path: String,
+    query: String,
+) -> Result<Vec<PdfSearchMatchDto>, String> {
+    let q_lower = query.trim().to_lowercase();
+    if q_lower.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (doc, doc_layout) = cache.get_or_layout(&file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut results = Vec::new();
+        let q_chars = q_lower.chars().count().max(1);
+        for (p_idx, page) in doc_layout.pages.iter().enumerate() {
+            let spans = extract_docx_page_spans_sync(&doc, page);
+            find_matches_in_spans(&spans, p_idx + 1, &q_lower, q_chars, &mut results);
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|e| format!("DOCX search task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1250,7 +1654,7 @@ pub async fn render_pptx_slide(
         if slide_index >= pres.slides.len() {
             return Err(format!("PPTX slide index {slide_index} out of bounds"));
         }
-        let clamped_scale = (scale as f64).clamp(0.5, 3.0);
+        let clamped_scale = (scale as f64).clamp(0.5, 6.0);
         let opts = deckcraft_render::RenderOpts {
             scale: clamped_scale,
             ..Default::default()
@@ -1260,6 +1664,76 @@ pub async fn render_pptx_slide(
     })
     .await
     .map_err(|e| format!("PPTX render task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_pptx_slide_text(
+    cache: State<'_, PptxRenderCache>,
+    file_path: String,
+    slide_index: usize,
+) -> Result<Vec<PageTextSpanDto>, String> {
+    let pres = cache.get_or_load(&file_path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if slide_index >= pres.slides.len() {
+            return Err(format!("PPTX slide index {slide_index} out of bounds"));
+        }
+        let slide_w = (pres.slide_size.width as f32).max(1.0);
+        let slide_h = (pres.slide_size.height as f32).max(1.0);
+        let placed = deckcraft_render::place_slide(&pres, slide_index);
+        let mut out = Vec::new();
+
+        for pt in &placed.texts {
+            let [a, b, c, d, e, f] = pt.transform.as_coeffs();
+            let rot_deg = (b.atan2(a).to_degrees()) as f32;
+            let scale_x = a.hypot(b).max(0.01);
+            let scale_y = c.hypot(d).max(0.01);
+
+            for line in &pt.layout.lines {
+                let Some(para) = pt.body.paragraphs.get(line.para) else {
+                    continue;
+                };
+                let para_text = para.text();
+                let chars: Vec<char> = para_text.chars().collect();
+                let start = line.start.min(chars.len());
+                let end = line.end.min(chars.len());
+                if start >= end {
+                    continue;
+                }
+                let line_text: String = chars[start..end].iter().collect();
+                if line_text.trim().is_empty() {
+                    continue;
+                }
+
+                let local_x0 = line.caret_x.first().copied().unwrap_or(pt.layout.inner.x0);
+                let local_x1 = line.caret_x.last().copied().unwrap_or(local_x0);
+                let (min_lx, max_lx) = if local_x1 >= local_x0 {
+                    (local_x0, local_x1)
+                } else {
+                    (local_x1, local_x0)
+                };
+                let local_w = (max_lx - min_lx).max(4.0) * scale_x;
+                let local_h = (line.bottom - line.top).max(8.0) * scale_y;
+
+                // Transform top-left corner of the line from text-local to slide coordinates
+                let sx = (a * min_lx + c * line.top + e) as f32;
+                let sy = (b * min_lx + d * line.top + f) as f32;
+
+                out.push(PageTextSpanDto {
+                    text: line_text,
+                    x_pct: (sx / slide_w) * 100.0,
+                    y_pct: (sy / slide_h) * 100.0,
+                    w_pct: ((local_w as f32) / slide_w) * 100.0,
+                    h_pct: ((local_h as f32) / slide_h) * 100.0,
+                    font_size_pt: ((local_h as f32) * 0.84).max(6.0),
+                    rotation_deg: rot_deg,
+                });
+            }
+        }
+
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("PPTX text task failed: {e}"))?
 }
 
 #[tauri::command]

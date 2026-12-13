@@ -129,7 +129,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [showVaultDropdown]);
   const [sortOrder, setSortOrder] = useState<'name' | 'date' | 'type'>('name');
   const [showStarredSection, setShowStarredSection] = useState<boolean>(true);
-  const [showExplorerSection, setShowExplorerSection] = useState<boolean>(true);
   const [showSearchInput, setShowSearchInput] = useState<boolean>(false);
 
   // Drag & Drop State
@@ -607,7 +606,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       activeFile.id === file.id
     ) : false;
 
-    const padLeft = 6 + depth * 12;
+    const padLeft = 8 + depth * 14;
 
     if (file.type === 'folder') {
       if (searchTreeState.active && !searchTreeState.visibleIds.has(file.id)) return null;
@@ -649,11 +648,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Subfolder Children Container */}
           {isExpanded && (
-            <div className="folder-children-container">
+            <div
+              className="folder-children-container"
+              style={{ '--tree-depth': depth } as React.CSSProperties}
+            >
               {sortedChildren.length > 0 ? (
                 sortedChildren.map(child => renderFileRow(child, depth + 1))
               ) : (
-                <div className="tree-empty-node" style={{ paddingLeft: padLeft + 14 }}>
+                <div className="tree-empty-node" style={{ paddingLeft: padLeft + 22 }}>
                   <span className="empty-badge">(empty)</span>
                 </div>
               )}
@@ -881,30 +883,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Row 2: Action Icons */}
+        {/* Row 2: Unified Segmented Action Toolbar */}
         <div
           className="obsidian-header-actions"
-          style={{ width: '100%', justifyContent: 'space-between', padding: '0 2px' }}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            padding: 3,
+            background: 'var(--bg-surface-elevated)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 10,
+          }}
         >
           <button 
             type="button" 
             className="obsidian-icon-btn" 
             onClick={() => onCreateNewNote()} 
             title="New File (Ctrl+N)"
+            style={{ flex: 1, height: 26, borderRadius: 7 }}
           >
-            <FilePlus size={15} strokeWidth={1.85} />
+            <FilePlus size={14} strokeWidth={1.9} />
           </button>
+
+          <div style={{ width: 1, height: 14, background: 'var(--border-color)', opacity: 0.65, flexShrink: 0 }} />
 
           <button 
             type="button" 
-            className="obsidian-icon-btn" 
+            className="obsidian-icon-btn"
             onClick={() => {
               setSortOrder(prev => prev === 'name' ? 'date' : prev === 'date' ? 'type' : 'name');
             }} 
             title={`Sort Order: ${sortOrder.toUpperCase()} (Click to cycle)`}
+            style={{
+              flex: 1.5,
+              width: 'auto',
+              height: 26,
+              padding: '0 7px',
+              gap: 4,
+              borderRadius: 7,
+              fontSize: '0.68rem',
+              fontWeight: 600,
+              letterSpacing: '0.02em',
+              whiteSpace: 'nowrap',
+            }}
           >
-            <ListFilter size={15} strokeWidth={1.85} />
+            <ListFilter size={13} strokeWidth={1.9} />
+            <span>{sortOrder === 'name' ? 'Name' : sortOrder === 'date' ? 'Date' : 'Type'}</span>
           </button>
+
+          <div style={{ width: 1, height: 14, background: 'var(--border-color)', opacity: 0.65, flexShrink: 0 }} />
 
           <button 
             type="button" 
@@ -914,17 +943,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               else handleCollapseAll();
             }} 
             title="Collapse Folders (Shift+Click to Expand All)"
+            style={{ flex: 1, height: 26, borderRadius: 7 }}
           >
-            <ChevronsDownUp size={15} strokeWidth={1.85} />
+            <ChevronsDownUp size={14} strokeWidth={1.9} />
           </button>
+
+          <div style={{ width: 1, height: 14, background: 'var(--border-color)', opacity: 0.65, flexShrink: 0 }} />
 
           <button 
             type="button" 
             className={`obsidian-icon-btn ${showSearchInput || searchQuery ? 'active' : ''}`} 
             onClick={() => setShowSearchInput(prev => !prev)} 
             title="Search Vault"
+            style={{ flex: 1, height: 26, borderRadius: 7 }}
           >
-            <Search size={15} strokeWidth={1.85} />
+            <Search size={14} strokeWidth={1.9} />
           </button>
         </div>
       </div>
@@ -1065,38 +1098,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* 6. VS Code Classic IDE Accordion: Vault Explorer */}
-      <div className="vscode-accordion-section">
-        <div 
-          className="vscode-accordion-header"
-          onClick={() => setShowExplorerSection(prev => !prev)}
-          onContextMenu={(e) => handleContextMenu(e, null)}
+      {/* 6. Modern Section Header: Open Directory (Always Open) */}
+      <div
+        onContextMenu={(e) => handleContextMenu(e, null)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '8px 10px 5px',
+          marginTop: 2,
+          borderTop: '1px solid var(--border-color)',
+          userSelect: 'none',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            fontSize: '0.66rem',
+            fontWeight: 700,
+            letterSpacing: '0.07em',
+            color: 'var(--text-dim)',
+            textTransform: 'uppercase',
+          }}
         >
-          <span className="vscode-accordion-title">
-            {showExplorerSection ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-            OPEN DIRECTORY
-          </span>
+          <span>Open Directory</span>
         </div>
+
+        <button
+          type="button"
+          className="obsidian-icon-btn"
+          onClick={() => onCreateNewFolder()}
+          title="New Folder"
+          style={{ width: 20, height: 20, borderRadius: 6 }}
+        >
+          <FolderPlus size={12} strokeWidth={1.9} />
+        </button>
       </div>
 
       {/* 7. Hierarchical Folder Tree Stream */}
-      {showExplorerSection && (
-        <div
-          className={`sidebar-tree-viewport ${isRootDropTarget ? 'drop-target-root' : ''}`}
-          onDragOver={handleDragOverRoot}
-          onDragLeave={handleDragLeaveRoot}
-          onDrop={handleDropOnRoot}
-          onContextMenu={(e) => handleContextMenu(e, null)}
-        >
-          {sortedRootFiles.length > 0 ? (
-            sortedRootFiles.map(item => renderFileRow(item, 0))
-          ) : (
-            <div className="tree-empty-message">
-              No items found.
-            </div>
-          )}
-        </div>
-      )}
+      <div
+        className={`sidebar-tree-viewport ${isRootDropTarget ? 'drop-target-root' : ''}`}
+        onDragOver={handleDragOverRoot}
+        onDragLeave={handleDragLeaveRoot}
+        onDrop={handleDropOnRoot}
+        onContextMenu={(e) => handleContextMenu(e, null)}
+      >
+        {sortedRootFiles.length > 0 ? (
+          sortedRootFiles.map(item => renderFileRow(item, 0))
+        ) : (
+          <div className="tree-empty-message">
+            No items found.
+          </div>
+        )}
+      </div>
 
       {/* ────────────────── MINIMAL CONTEXT MENU OVERLAY ────────────────── */}
       {contextMenu && createPortal(

@@ -245,7 +245,7 @@ html, body, #root {
 .tree-view,
 .docx-scroll-container,
 .pdf-scroll-container {
-  touch-action: pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
 }
 
 /* content-visibility: auto for off-screen markdown blocks
@@ -1109,7 +1109,7 @@ button, input, select, textarea {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 8px 0;
+  padding: 6px 0 12px;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   position: relative;
@@ -1202,13 +1202,14 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 8px;
-  border-radius: 5px;
+  padding: 1px 8px;
+  margin: 0 6px;
+  border-radius: 6px;
   cursor: pointer;
   user-select: none;
   transition: background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1), color 0.12s ease;
   position: relative;
-  height: 24px;
+  height: 22px;
   font-size: 0.78rem;
   contain: layout style;
   transform: translateZ(0);
@@ -1216,6 +1217,10 @@ button, input, select, textarea {
 
 .tree-item-row:hover {
   background: var(--bg-surface-hover);
+  color: var(--text-main);
+}
+
+.tree-item-row:hover .node-label-text {
   color: var(--text-main);
 }
 
@@ -1250,28 +1255,28 @@ button, input, select, textarea {
 
 /* Clean High-Contrast Minimal Active File Indicator */
 .tree-item-row.active {
-  background: color-mix(in srgb, var(--text-main) 12%, transparent);
+  background: color-mix(in srgb, var(--text-main) 10%, transparent);
   color: var(--text-main);
   font-weight: 600;
-  border-radius: 5px;
+  border-radius: 7px;
   position: relative;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-main) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-main) 14%, transparent);
   transition: background-color 0.12s ease;
 }
 
 .tree-item-row.active:hover {
-  background: color-mix(in srgb, var(--text-main) 16%, transparent);
+  background: color-mix(in srgb, var(--text-main) 14%, transparent);
 }
 
 .tree-item-row.active::before {
   content: '';
   position: absolute;
-  left: 3px;
-  top: 5px;
-  bottom: 5px;
-  width: 2px;
+  left: 4px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
   border-radius: 999px;
-  background: var(--text-main);
+  background: var(--primary, var(--text-main));
 }
 
 .tree-item-row.active .node-label-text {
@@ -1287,7 +1292,7 @@ button, input, select, textarea {
 .tree-row-content {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1298,18 +1303,43 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
+  width: 14px;
+  height: 14px;
   color: var(--text-dim);
   flex-shrink: 0;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), color 0.12s ease;
+}
+
+.chevron-icon-wrap.open {
+  transform: rotate(90deg);
+  color: var(--text-muted);
+}
+
+.folder-children-container {
+  position: relative;
+}
+
+.folder-children-container::before {
+  content: '';
+  position: absolute;
+  left: calc(20px + var(--tree-depth, 0) * 14px);
+  top: 2px;
+  bottom: 4px;
+  width: 1px;
+  background: color-mix(in srgb, var(--border-color) 75%, transparent);
+  pointer-events: none;
+  transition: background-color 0.15s ease;
 }
 
 .folder-icon {
   color: var(--accent-amber);
   flex-shrink: 0;
+  opacity: 0.92;
 }
 
 .file-icon {
   flex-shrink: 0;
+  opacity: 0.9;
 }
 
 .icon-md { color: #818cf8; }
@@ -1323,11 +1353,17 @@ button, input, select, textarea {
 .icon-other { color: var(--text-dim); }
 
 .node-label-text {
-  font-size: 0.78rem;
-  color: var(--text-main);
+  font-size: 0.79rem;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 0.12s ease;
+}
+
+.folder-row .node-label-text {
+  color: var(--text-main);
+  font-weight: 500;
 }
 
 .folder-item-count {
@@ -12111,3 +12147,35 @@ mark.tts-karaoke-word {
   justify-content: center;
   cursor: pointer;
 }
+
+/* Transparent Selectable Text Overlay for PDF / DOCX / PPTX Viewers */
+.craft-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  z-index: 3;
+  line-height: 1;
+}
+
+.craft-text-layer * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.craft-text-span {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  transform-origin: 0% 0%;
+  cursor: text;
+  line-height: 1.05;
+}
+
+.craft-text-layer ::selection {
+  background: rgba(59, 130, 246, 0.34);
+  color: transparent;
+}
+

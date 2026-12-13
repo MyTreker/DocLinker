@@ -20,13 +20,16 @@ import {
   BookOpen
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, debouncedSaveFileState, getSaveStateSettings, type FileState } from '../utils/stateMemory';
-import { isTauriRuntime, inspectPdfCraft, renderPdfPageCraft } from '../utils/craftViewers';
+import { isTauriRuntime, inspectPdfCraft, renderPdfPageCraft, getPdfPageTextCraft, searchPdfCraft, type PageTextSpanDto } from '../utils/craftViewers';
 import { printPngPages } from '../utils/printDocument';
+import { CraftTextOverlay } from './CraftTextOverlay';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
-// Configure pdfjs worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+// Configure local bundled pdfjs worker (works 100% offline in Tauri)
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface PdfViewerProps {
   file: FileItem;
@@ -35,6 +38,11 @@ interface PdfViewerProps {
 interface PdfMatch {
   pageNumber: number;
   matchIndex: number;
+  xPct?: number;
+  yPct?: number;
+  wPct?: number;
+  hPct?: number;
+  rotationDeg?: number;
 }
 
 interface PageDimensions {
@@ -42,6 +50,46 @@ interface PageDimensions {
   height: number;
   aspectRatio: number;
 }
+
+interface PdfPageTextLayerProps {
+  filePath: string;
+  pageNum: number;
+  isVisible: boolean;
+  pageWidthPx: number;
+  scaleFactor: number;
+}
+
+const PdfPageTextLayer: React.FC<PdfPageTextLayerProps> = ({
+  filePath,
+  pageNum,
+  isVisible,
+  pageWidthPx,
+  scaleFactor,
+}) => {
+  const [spans, setSpans] = useState<PageTextSpanDto[]>([]);
+
+  useEffect(() => {
+    if (!isVisible || !filePath) return;
+    let cancelled = false;
+    getPdfPageTextCraft(filePath, pageNum - 1)
+      .then((res) => {
+        if (!cancelled) setSpans(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath, pageNum, isVisible]);
+
+  if (spans.length === 0) return null;
+  return (
+    <CraftTextOverlay
+      spans={spans}
+      pageWidthPx={pageWidthPx}
+      scaleFactor={scaleFactor}
+    />
+  );
+};
 
 export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -65,6 +113,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     }
   });
   const [useCraftPdf, setUseCraftPdf] = useState<boolean>(false);
+  const [pdfTextReady, setPdfTextReady] = useState<boolean>(false);
   const [printing, setPrinting] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [pageDimensions, setPageDimensions] = useState<Map<number, PageDimensions>>(new Map());
@@ -164,6 +213,29 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
             });
             setPageDimensions(dims);
             setLoading(false);
+
+            // Load pdf.js document in background for drag-select text layer & search
+            setPdfTextReady(false);
+            (async () => {
+              try {
+                let docTask: any = null;
+                if (pdfUrl) {
+                  docTask = pdfjsLib.getDocument({ url: pdfUrl });
+                } else if (window.electronAPI?.readFileBuffer && file.fullPath) {
+                  const buf = await window.electronAPI.readFileBuffer(file.fullPath);
+                  if (buf && isMounted) {
+                    docTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+                  }
+                }
+                if (docTask) {
+                  const pdf = await docTask.promise;
+                  if (isMounted) {
+                    pdfDocRef.current = pdf;
+                    setPdfTextReady(true);
+                  }
+                }
+              } catch {}
+            })();
             return;
           } catch (craftErr) {
             console.warn('PdfCraft hayro inspect failed, falling back to pdf.js:', craftErr);
@@ -176,6 +248,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         if (!isMounted) return;
 
         pdfDocRef.current = pdf;
+        setPdfTextReady(true);
         setNumPages(pdf.numPages);
 
         // Pre-fetch aspect ratios for first few pages to set placeholders
@@ -243,10 +316,65 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     };
   }, [loading, numPages]);
 
+  const attachPdfTextLayer = useCallback(async (wrapper: HTMLElement, pageNum: number, targetWidth: number) => {
+    const pdf = pdfDocRef.current;
+    if (!pdf) return;
+    try {
+      const page = await pdf.getPage(pageNum);
+      const viewport = page.getViewport({ scale: 1.0 });
+      const textContent = await page.getTextContent();
+
+      const existing = wrapper.querySelector('.craft-text-layer');
+      if (existing) existing.remove();
+
+      const textLayer = document.createElement('div');
+      textLayer.className = 'craft-text-layer';
+      const scaleRatio = targetWidth / (viewport.width || 595);
+
+      const pendingScale: Array<{ el: HTMLSpanElement; targetPx: number; angle: number }> = [];
+
+      for (const rawItem of textContent.items as any[]) {
+        const str: string = rawItem?.str || '';
+        if (!str) continue;
+        const tx = pdfjsLib.Util.transform(viewport.transform, rawItem.transform);
+        const fontHeight = Math.hypot(tx[2], tx[3]) || rawItem.height || 10;
+        const x = tx[4];
+        const y = tx[5] - fontHeight * 0.85;
+        const angle = Math.atan2(tx[1], tx[0]);
+
+        const span = document.createElement('span');
+        span.className = 'craft-text-span';
+        span.textContent = str;
+        span.style.left = `${(x / viewport.width) * 100}%`;
+        span.style.top = `${(y / viewport.height) * 100}%`;
+        span.style.fontSize = `${Math.max(4, fontHeight * scaleRatio)}px`;
+        if (Math.abs(angle) > 0.01) {
+          span.style.transform = `rotate(${angle}rad)`;
+        }
+        textLayer.appendChild(span);
+        if (rawItem.width > 0) {
+          pendingScale.push({ el: span, targetPx: rawItem.width * scaleRatio, angle });
+        }
+      }
+
+      wrapper.appendChild(textLayer);
+
+      for (const item of pendingScale) {
+        const naturalW = item.el.getBoundingClientRect().width;
+        if (naturalW > 1 && item.targetPx > 1) {
+          const sx = Math.max(0.3, Math.min(3.0, item.targetPx / naturalW));
+          const rot = Math.abs(item.angle) > 0.01 ? `rotate(${item.angle}rad) ` : '';
+          item.el.style.transform = `${rot}scaleX(${sx})`;
+        }
+      }
+    } catch {}
+  }, []);
+
   // Render Page Canvas asynchronously only when in visiblePages window
   const renderPageCanvas = useCallback(async (pageNum: number) => {
     const wrapper = pageRefs.current.get(pageNum);
     if (!wrapper) return;
+    const host = (wrapper.querySelector('.pdf-canvas-host') as HTMLElement) || wrapper;
 
     if (useCraftPdf && file.fullPath) {
       wrapper.setAttribute('data-rendered', 'true');
@@ -254,7 +382,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         const dim = pageDimensions.get(pageNum) || { width: 595, height: 842, aspectRatio: 842 / 595 };
         const pixelRatio = Math.min(2, window.devicePixelRatio || 1.25);
         const targetWidth = 780 * zoomScale * pixelRatio;
-        const baseScale = Math.min(4.5, Math.max(1.2, targetWidth / (dim.width || 595)));
+        const baseScale = Math.min(6.0, Math.max(1.2, targetWidth / (dim.width || 595)));
         const pngBytes = await renderPdfPageCraft(
           file.fullPath,
           pageNum - 1,
@@ -267,15 +395,18 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         const img = document.createElement('img');
         img.src = imgUrl;
         img.alt = `Page ${pageNum}`;
+        img.draggable = false;
         img.style.width = '100%';
         img.style.height = '100%';
         img.style.objectFit = 'contain';
         img.style.display = 'block';
+        img.style.userSelect = 'none';
+        img.style.pointerEvents = 'none';
         img.style.borderRadius = 'var(--radius-md)';
         img.style.boxShadow = '0 8px 30px rgba(0,0,0,0.35)';
         img.onload = () => URL.revokeObjectURL(imgUrl);
-        wrapper.innerHTML = '';
-        wrapper.appendChild(img);
+        host.innerHTML = '';
+        host.appendChild(img);
         renderedPagesRef.current.add(pageNum);
       } catch (err) {
         wrapper.removeAttribute('data-rendered');
@@ -310,12 +441,16 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
       canvas.style.height = '100%';
       canvas.style.objectFit = 'contain';
       canvas.style.display = 'block';
+      canvas.style.pointerEvents = 'none';
       canvas.style.borderRadius = 'var(--radius-md)';
       canvas.style.boxShadow = '0 8px 30px rgba(0,0,0,0.35)';
 
-      wrapper.innerHTML = '';
-      wrapper.appendChild(canvas);
+      host.innerHTML = '';
+      host.appendChild(canvas);
       wrapper.setAttribute('data-rendered', 'true');
+      if (!useCraftPdf) {
+        await attachPdfTextLayer(wrapper, pageNum, targetWidth);
+      }
 
       const renderTask = page.render({
         canvasContext: context,
@@ -332,7 +467,18 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         console.error(`Error rendering page ${pageNum}:`, err);
       }
     }
-  }, [zoomScale, useCraftPdf, readingMode, file.fullPath, pageDimensions]);
+  }, [zoomScale, useCraftPdf, readingMode, file.fullPath, pageDimensions, attachPdfTextLayer]);
+
+  // Attach text layer to already-rendered pages once background pdf.js text extraction is ready
+  useEffect(() => {
+    if (!pdfTextReady) return;
+    visiblePages.forEach((pNum) => {
+      const wrapper = pageRefs.current.get(pNum);
+      if (wrapper && wrapper.getAttribute('data-rendered') === 'true' && !wrapper.querySelector('.craft-text-layer')) {
+        attachPdfTextLayer(wrapper, pNum, 780 * zoomScale);
+      }
+    });
+  }, [pdfTextReady, visiblePages, zoomScale, attachPdfTextLayer]);
 
   // Re-render visible pages cleanly at higher resolution whenever zoomScale changes
   useEffect(() => {
@@ -355,9 +501,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     }
   }, [loading, visiblePages, renderPageCanvas, useCraftPdf, zoomScale]);
 
-  // PDF Text Search Engine
+  // PDF Text Search Engine (Pure-Rust hayro search in Tauri + pdf.js fallback)
   useEffect(() => {
-    if (!searchQuery.trim() || !pdfDocRef.current || numPages === 0) {
+    if (!searchQuery.trim() || numPages === 0 || (!useCraftPdf && !pdfDocRef.current)) {
       setSearchResults([]);
       setCurrentMatchIdx(0);
       setIsSearching(false);
@@ -368,13 +514,27 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     setIsSearching(true);
 
     const searchTimer = setTimeout(async () => {
-      const pdf = pdfDocRef.current;
-      if (!pdf) return;
-
-      const query = searchQuery.trim().toLowerCase();
+      const query = searchQuery.trim();
       const matches: PdfMatch[] = [];
 
       try {
+        if (useCraftPdf && file.fullPath) {
+          const craftMatches = await searchPdfCraft(file.fullPath, query);
+          if (!isCancelled) {
+            setSearchResults(craftMatches);
+            setCurrentMatchIdx(0);
+            setIsSearching(false);
+            if (craftMatches.length > 0) {
+              handlePageJump(craftMatches[0].pageNumber);
+            }
+          }
+          return;
+        }
+
+        const pdf = pdfDocRef.current;
+        if (!pdf) return;
+        const qLower = query.toLowerCase();
+
         for (let pNum = 1; pNum <= pdf.numPages; pNum++) {
           if (isCancelled) break;
           const page = await pdf.getPage(pNum);
@@ -383,9 +543,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
 
           let pos = 0;
           let matchIndex = 0;
-          while ((pos = pageText.indexOf(query, pos)) !== -1) {
+          while ((pos = pageText.indexOf(qLower, pos)) !== -1) {
             matches.push({ pageNumber: pNum, matchIndex: matchIndex++ });
-            pos += query.length;
+            pos += qLower.length;
           }
         }
 
@@ -402,13 +562,13 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         console.error("PDF search error:", err);
         if (!isCancelled) setIsSearching(false);
       }
-    }, 250);
+    }, 200);
 
     return () => {
       isCancelled = true;
       clearTimeout(searchTimer);
     };
-  }, [searchQuery, numPages]);
+  }, [searchQuery, numPages, useCraftPdf, file.fullPath]);
 
   const handleNextMatch = () => {
     if (searchResults.length === 0) return;
@@ -593,18 +753,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pageNumber]);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      const step = e.deltaY < 0 ? 0.1 : -0.1;
-      setZoomScale((z) => Math.min(3.0, Math.max(0.5, parseFloat((z + step).toFixed(2)))));
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  usePinchZoom(containerRef, (factor) => {
+    setZoomScale((z) => Math.min(3.0, Math.max(0.5, parseFloat((z * factor).toFixed(3)))));
+  }, true);
 
   const handlePrint = async () => {
     if (printing) return;
@@ -728,6 +879,16 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
               placeholder="Search PDF (Ctrl+F)..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (e.shiftKey) handlePrevMatch();
+                  else handleNextMatch();
+                } else if (e.key === 'Escape') {
+                  setSearchQuery('');
+                  searchInputRef.current?.blur();
+                }
+              }}
             />
 
             {searchQuery && (
@@ -996,6 +1157,49 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
                       transform: `rotate(${rotation}deg) translateZ(0)`
                     }}
                   >
+                    <div
+                      className="pdf-canvas-host"
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                    {useCraftPdf && file.fullPath && (
+                      <PdfPageTextLayer
+                        filePath={file.fullPath}
+                        pageNum={pNum}
+                        isVisible={visiblePages.has(pNum)}
+                        pageWidthPx={calcWidth}
+                        scaleFactor={calcWidth / (dim.width || 595)}
+                      />
+                    )}
+                    {searchResults
+                      .filter(m => m.pageNumber === pNum && m.xPct !== undefined && m.yPct !== undefined)
+                      .map((m) => {
+                        const isActiveMatch = currentMatch && currentMatch.pageNumber === m.pageNumber && currentMatch.matchIndex === m.matchIndex;
+                        return (
+                          <div
+                            key={`hl-${pNum}-${m.matchIndex}`}
+                            style={{
+                              position: 'absolute',
+                              left: `${m.xPct}%`,
+                              top: `${m.yPct}%`,
+                              width: `${m.wPct}%`,
+                              height: `${m.hPct}%`,
+                              transform: m.rotationDeg && Math.abs(m.rotationDeg) > 0.05 ? `rotate(${m.rotationDeg}deg)` : undefined,
+                              transformOrigin: '0% 0%',
+                              background: isActiveMatch ? 'rgba(249, 115, 22, 0.45)' : 'rgba(250, 204, 21, 0.34)',
+                              outline: isActiveMatch ? '2px solid #f97316' : 'none',
+                              borderRadius: 2,
+                              pointerEvents: 'none',
+                              zIndex: 2,
+                            }}
+                          />
+                        );
+                      })}
                     {!visiblePages.has(pNum) && (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, color: 'var(--text-dim)', fontSize: '0.8rem', fontWeight: 600 }}>
                         <span>PAGE {pNum}</span>

@@ -494,6 +494,193 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const nodesRef = useRef<GraphNode[]>([]);
   const linksRef = useRef<GraphLink[]>([]);
 
+  // Shared stabilized physics tick used both for initial pre-settling and live animation
+  const stepGraphPhysics = useCallback((
+    nodes: GraphNode[],
+    links: GraphLink[],
+    targetLinkDist: number,
+    repulsion: number,
+    draggedNode: GraphNode | null
+  ) => {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const n1 = nodes[i];
+        const n2 = nodes[j];
+        let dx = n2.x - n1.x;
+        let dy = n2.y - n1.y;
+        if (dx === 0 && dy === 0) {
+          dx = 0.5;
+          dy = 0.5;
+        }
+        // Clamp minimum distance squared (20px^2 = 400) so close nodes never cause explosive scattering
+        const rawDistSq = dx * dx + dy * dy;
+        const distSq = Math.max(rawDistSq, 400);
+        const dist = Math.sqrt(rawDistSq) || 1;
+
+        if (dist < 450) {
+          const force = repulsion / distSq;
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          n1.vx -= fx;
+          n1.vy -= fy;
+          n2.vx += fx;
+          n2.vy += fy;
+        }
+      }
+    }
+
+    for (const link of links) {
+      if (!link.sourceNode || !link.targetNode) continue;
+      const s = link.sourceNode;
+      const t = link.targetNode;
+      const dx = t.x - s.x;
+      const dy = t.y - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const force = (dist - targetLinkDist) * 0.035;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+
+      s.vx += fx;
+      s.vy += fy;
+      t.vx -= fx;
+      t.vy -= fy;
+    }
+
+    const maxVel = 10;
+    for (const n of nodes) {
+      if (n === draggedNode) continue;
+
+      if (n.id === 'root-nucleus') {
+        n.vx *= 0.7;
+        n.vy *= 0.7;
+        n.x += n.vx;
+        n.y += n.vy;
+        continue;
+      }
+
+      const dx = 0 - n.x;
+      const dy = 0 - n.y;
+      n.vx += dx * 0.0006;
+      n.vy += dy * 0.0006;
+
+      n.vx *= 0.86;
+      n.vy *= 0.86;
+
+      const speed = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
+      if (speed > maxVel) {
+        n.vx = (n.vx / speed) * maxVel;
+        n.vy = (n.vy / speed) * maxVel;
+      }
+
+      n.x += n.vx;
+      n.y += n.vy;
+    }
+  }, []);
+
+  // Place nodes in a clean hierarchical radial tree and pre-settle before first render
+  const layoutAndSettleNodes = useCallback((
+    nodes: GraphNode[],
+    links: GraphLink[],
+    targetLinkDist: number,
+    repulsion: number
+  ) => {
+    const nodeMap = new Map<string, GraphNode>();
+    const childrenMap = new Map<string, GraphNode[]>();
+    nodes.forEach(n => {
+      nodeMap.set(n.id, n);
+      if (n.id !== 'root-nucleus') {
+        const pid = n.parentId && nodeMap.has(n.parentId) ? n.parentId : (n.parentId || 'root-nucleus');
+        if (!childrenMap.has(pid)) childrenMap.set(pid, []);
+        childrenMap.get(pid)!.push(n);
+      }
+    });
+
+    // Compute subtree sizes so larger folders get wider angular sectors
+    const weightCache = new Map<string, number>();
+    const getWeight = (id: string, visited = new Set<string>()): number => {
+      if (weightCache.has(id)) return weightCache.get(id)!;
+      if (visited.has(id)) return 1;
+      visited.add(id);
+      const kids = childrenMap.get(id) || [];
+      let w = 1;
+      for (const k of kids) {
+        w += getWeight(k.id, visited);
+      }
+      weightCache.set(id, w);
+      return w;
+    };
+
+    const root = nodeMap.get('root-nucleus');
+    if (root) {
+      root.x = 0;
+      root.y = 0;
+      root.vx = 0;
+      root.vy = 0;
+    }
+
+    const placeSubtree = (parentId: string, px: number, py: number, startAngle: number, endAngle: number, depth: number) => {
+      const kids = childrenMap.get(parentId) || [];
+      if (kids.length === 0) return;
+
+      const totalWeight = kids.reduce((acc, k) => acc + getWeight(k.id), 0) || kids.length;
+      const baseDist = Math.max(targetLinkDist, 65) * (depth === 0 ? 1.15 : 0.95);
+      let cursor = startAngle;
+
+      kids.forEach((child, idx) => {
+        const w = getWeight(child.id);
+        const span = ((endAngle - startAngle) * w) / totalWeight;
+        const midAngle = cursor + span / 2;
+        const stagger = kids.length > 8 ? (1 + (idx % 3) * 0.22) : 1;
+        const r = baseDist * stagger;
+
+        child.x = px + Math.cos(midAngle) * r;
+        child.y = py + Math.sin(midAngle) * r;
+        child.vx = 0;
+        child.vy = 0;
+
+        placeSubtree(child.id, child.x, child.y, cursor, cursor + span, depth + 1);
+        cursor += span;
+      });
+    };
+
+    // Include any orphan nodes whose parentId wasn't in nodeMap
+    const placedIds = new Set<string>(['root-nucleus']);
+    const markPlaced = (pid: string) => {
+      for (const k of (childrenMap.get(pid) || [])) {
+        if (!placedIds.has(k.id)) {
+          placedIds.add(k.id);
+          markPlaced(k.id);
+        }
+      }
+    };
+    markPlaced('root-nucleus');
+
+    placeSubtree('root-nucleus', 0, 0, 0, Math.PI * 2, 0);
+
+    let orphanIdx = 0;
+    nodes.forEach(n => {
+      if (!placedIds.has(n.id)) {
+        orphanIdx++;
+        const angle = orphanIdx * 2.399963; // golden angle
+        const r = Math.max(targetLinkDist, 80) * (1 + Math.sqrt(orphanIdx) * 0.4);
+        n.x = Math.cos(angle) * r;
+        n.y = Math.sin(angle) * r;
+        n.vx = 0;
+        n.vy = 0;
+      }
+    });
+
+    // Run damped physics ticks synchronously so the graph starts already settled at equilibrium
+    for (let tick = 0; tick < 85; tick++) {
+      stepGraphPhysics(nodes, links, targetLinkDist, repulsion, null);
+    }
+    nodes.forEach(n => {
+      n.vx = 0;
+      n.vy = 0;
+      nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
+    });
+  }, [stepGraphPhysics]);
+
   useEffect(() => {
     const updatedNodes = initialNodes.map(n => {
       const saved = nodePositionsRef.current.get(n.id);
@@ -503,6 +690,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       return { ...n };
     });
 
+    const hasAnySaved = initialNodes.some(n => n.id !== 'root-nucleus' && nodePositionsRef.current.has(n.id));
     nodesRef.current = updatedNodes;
 
     const nodeMap = new Map<string, GraphNode>();
@@ -515,7 +703,26 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     })).filter(l => l.sourceNode && l.targetNode);
 
     linksRef.current = boundLinks;
-  }, [initialNodes, initialLinks]);
+
+    if (!hasAnySaved && updatedNodes.length > 0) {
+      layoutAndSettleNodes(updatedNodes, boundLinks, linkDistance, repulsionStrength);
+    } else {
+      // Place any newly added nodes near their parent so they don't scatter
+      updatedNodes.forEach((n, idx) => {
+        if (n.id !== 'root-nucleus' && !nodePositionsRef.current.has(n.id)) {
+          const parent = n.parentId ? nodeMap.get(n.parentId) : nodeMap.get('root-nucleus');
+          const px = parent ? parent.x : 0;
+          const py = parent ? parent.y : 0;
+          const angle = idx * 2.399963;
+          n.x = px + Math.cos(angle) * Math.max(linkDistance, 60);
+          n.y = py + Math.sin(angle) * Math.max(linkDistance, 60);
+          n.vx = 0;
+          n.vy = 0;
+          nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
+        }
+      });
+    }
+  }, [initialNodes, initialLinks, layoutAndSettleNodes]);
 
   const isNodeMatchingFilter = useCallback((node: GraphNode): boolean => {
     if (node.type === 'folder') return true;
@@ -567,23 +774,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   }, []);
 
   const handleResetPositions = useCallback(() => {
-    const nodes = nodesRef.current;
-    const count = nodes.length;
-    nodes.forEach((n, i) => {
-      if (n.id === 'root-nucleus') {
-        n.x = 0;
-        n.y = 0;
-      } else {
-        const angle = (i / count) * Math.PI * 2;
-        const r = 120 + (i % 5) * 45;
-        n.x = Math.cos(angle) * r;
-        n.y = Math.sin(angle) * r;
-      }
-      n.vx = 0;
-      n.vy = 0;
-    });
+    layoutAndSettleNodes(nodesRef.current, linksRef.current, linkDistance, repulsionStrength);
     handleCenterView();
-  }, [handleCenterView]);
+  }, [handleCenterView, layoutAndSettleNodes, linkDistance, repulsionStrength]);
 
   const copyPath = (path: string) => {
     navigator.clipboard.writeText(path);
@@ -651,67 +844,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
       // 1. Physics Step
       if (isPhysicsRunning) {
-        for (let i = 0; i < nodes.length; i++) {
-          for (let j = i + 1; j < nodes.length; j++) {
-            const n1 = nodes[i];
-            const n2 = nodes[j];
-            let dx = n2.x - n1.x;
-            let dy = n2.y - n1.y;
-            let distSq = dx * dx + dy * dy + 1.0;
-            let dist = Math.sqrt(distSq);
-
-            if (dist < 450) {
-              let force = repulsionStrength / distSq;
-              let fx = (dx / dist) * force;
-              let fy = (dy / dist) * force;
-              n1.vx -= fx;
-              n1.vy -= fy;
-              n2.vx += fx;
-              n2.vy += fy;
-            }
-          }
-        }
-
-        for (const link of links) {
-          if (!link.sourceNode || !link.targetNode) continue;
-          const s = link.sourceNode;
-          const t = link.targetNode;
-          let dx = t.x - s.x;
-          let dy = t.y - s.y;
-          let dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          let force = (dist - linkDistance) * 0.035;
-          let fx = (dx / dist) * force;
-          let fy = (dy / dist) * force;
-
-          s.vx += fx;
-          s.vy += fy;
-          t.vx -= fx;
-          t.vy -= fy;
-        }
-
+        stepGraphPhysics(nodes, links, linkDistance, repulsionStrength, draggedNodeRef.current);
         for (const n of nodes) {
-          if (n === draggedNodeRef.current) continue;
-
-          if (n.id === 'root-nucleus') {
-            n.vx *= 0.7;
-            n.vy *= 0.7;
-            n.x += n.vx;
-            n.y += n.vy;
-            continue;
+          if (n !== draggedNodeRef.current) {
+            nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
           }
-
-          let dx = 0 - n.x;
-          let dy = 0 - n.y;
-          n.vx += dx * 0.0006;
-          n.vy += dy * 0.0006;
-
-          n.vx *= 0.86;
-          n.vy *= 0.86;
-
-          n.x += n.vx;
-          n.y += n.vy;
-
-          nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
         }
       }
 

@@ -21,6 +21,7 @@ import { extractAudioMetadata, type AudioMetadata } from '../utils/audioMetadata
 interface AudioViewerProps {
   file: FileItem;
   allFiles?: FileItem[];
+  isStandaloneLaunch?: boolean;
 }
 
 type RepeatMode = 'off' | 'all' | 'one';
@@ -300,7 +301,7 @@ const TrackListDrawer = React.memo<TrackListDrawerProps>(
   )
 );
 
-export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [] }) => {
+export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], isStandaloneLaunch = false }) => {
   const [currentTrack, setCurrentTrack] = useState<FileItem>(file);
   const [audioSrc, setAudioSrc] = useState<string>('');
   const [metadata, setMetadata] = useState<AudioMetadata>({});
@@ -328,7 +329,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [] })
   }, [file.id, file.fullPath]);
 
   const { subfolderTracks, coverImageCandidate } = useMemo(() => {
-    const siblings = collectSameFolderSiblings(allFiles, currentTrack);
+    const siblings = isStandaloneLaunch ? allFiles : collectSameFolderSiblings(allFiles, currentTrack);
     const tracks = siblings.filter(isAudioItem);
     const hasCurrent = tracks.some(
       (t) => t.id === currentTrack.id || (t.fullPath && t.fullPath === currentTrack.fullPath)
@@ -342,7 +343,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [] })
     );
 
     return { subfolderTracks: normalizedTracks, coverImageCandidate: coverImg || null };
-  }, [allFiles, currentTrack]);
+  }, [allFiles, currentTrack, isStandaloneLaunch]);
 
   useEffect(() => {
     let cancelled = false;

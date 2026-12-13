@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
   Presentation,
   Printer,
   ZoomIn,
   ZoomOut,
   ExternalLink,
+  Play,
+  ChevronLeft,
+  ChevronRight,
+  Minimize2,
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, type FileState } from '../utils/stateMemory';
@@ -13,9 +17,13 @@ import {
   isTauriRuntime,
   inspectPptxSlidesCraft,
   renderPptxSlideCraft,
+  getPptxSlideTextCraft,
   type PdfPageInfo,
+  type PageTextSpanDto,
 } from '../utils/craftViewers';
 import { printHtmlDocument, printPngPages } from '../utils/printDocument';
+import { CraftTextOverlay } from './CraftTextOverlay';
+import { usePinchZoom } from '../utils/usePinchZoom';
 
 interface PptxViewerProps {
   file: FileItem;
@@ -34,6 +42,7 @@ const DeckCraftSlideImage: React.FC<DeckCraftSlideImageProps> = ({
   zoom,
 }) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [textSpans, setTextSpans] = useState<PageTextSpanDto[]>([]);
   const [renderErr, setRenderErr] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState<boolean>(slide.index < 2);
@@ -56,29 +65,59 @@ const DeckCraftSlideImage: React.FC<DeckCraftSlideImageProps> = ({
   useEffect(() => {
     if (!isVisible) return;
     let cancelled = false;
-    let createdUrl: string | null = null;
-    setImgUrl(null);
-    setRenderErr(null);
-
-    renderPptxSlideCraft(filePath, slide.index, 1.5)
-      .then((pngBytes) => {
-        if (cancelled) return;
-        const blob = new Blob([pngBytes.slice().buffer], { type: 'image/png' });
-        createdUrl = URL.createObjectURL(blob);
-        setImgUrl(createdUrl);
+    getPptxSlideTextCraft(filePath, slide.index)
+      .then((spans) => {
+        if (!cancelled) setTextSpans(spans);
       })
-      .catch((err) => {
-        if (!cancelled) setRenderErr(String(err));
-      });
-
+      .catch(() => {});
     return () => {
       cancelled = true;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [filePath, slide.index, isVisible]);
 
+  useEffect(() => {
+    if (!isVisible) return;
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setRenderErr(null);
+
+    const pixelRatio = Math.min(2, window.devicePixelRatio || 1.25);
+    const renderScale = Math.min(6.0, Math.max(1.5, 1.3333 * (zoom / 100) * pixelRatio));
+
+    const timer = setTimeout(() => {
+      renderPptxSlideCraft(filePath, slide.index, renderScale)
+        .then((pngBytes) => {
+          if (cancelled) return;
+          const blob = new Blob([pngBytes.slice().buffer], { type: 'image/png' });
+          createdUrl = URL.createObjectURL(blob);
+          setImgUrl((prevUrl) => {
+            if (prevUrl) URL.revokeObjectURL(prevUrl);
+            return createdUrl;
+          });
+        })
+        .catch((err) => {
+          if (!cancelled) setRenderErr(String(err));
+        });
+    }, 100);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [filePath, slide.index, isVisible, zoom]);
+
+  useEffect(() => {
+    return () => {
+      setImgUrl((prevUrl) => {
+        if (prevUrl) URL.revokeObjectURL(prevUrl);
+        return null;
+      });
+    };
+  }, []);
+
   const widthPx = Math.round((slide.width || 720) * 1.3333 * (zoom / 100));
   const aspectRatio = (slide.height || 540) / (slide.width || 720);
+  const scaleFactor = widthPx / (slide.width || 720);
 
   return (
     <div
@@ -97,14 +136,25 @@ const DeckCraftSlideImage: React.FC<DeckCraftSlideImageProps> = ({
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
       {imgUrl ? (
-        <img
-          src={imgUrl}
-          alt={`Slide ${slide.index + 1}`}
-          style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 3 }}
-        />
+        <>
+          <img
+            src={imgUrl}
+            alt={`Slide ${slide.index + 1}`}
+            draggable={false}
+            style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 3, userSelect: 'none', pointerEvents: 'none' }}
+          />
+          {textSpans.length > 0 && (
+            <CraftTextOverlay
+              spans={textSpans}
+              pageWidthPx={widthPx}
+              scaleFactor={scaleFactor}
+            />
+          )}
+        </>
       ) : renderErr ? (
         <span style={{ fontSize: '0.78rem', color: '#ef4444', padding: 16 }}>{renderErr}</span>
       ) : (
@@ -127,10 +177,16 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
   const [zoom, setZoom] = useState<number>(() => {
     if (isDuplicateTab) return 100;
     const saved = getFileState(fileKey);
-    return saved.zoom && saved.zoom >= 60 && saved.zoom <= 180 ? saved.zoom : 100;
+    return saved.zoom && saved.zoom >= 60 && saved.zoom <= 250 ? saved.zoom : 100;
   });
   const [printing, setPrinting] = useState<boolean>(false);
+  const [isSlideshow, setIsSlideshow] = useState<boolean>(false);
+  const [slideshowIdx, setSlideshowIdx] = useState<number>(0);
+  const [slideshowImgUrl, setSlideshowImgUrl] = useState<string | null>(null);
+  const [showSlideshowHud, setShowSlideshowHud] = useState<boolean>(true);
 
+  const slideshowRef = useRef<HTMLDivElement>(null);
+  const slideshowHudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isRestoringRef = useRef<boolean>(true);
   const currentScrollTopRef = useRef<number>(0);
@@ -258,6 +314,10 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  usePinchZoom(scrollContainerRef, (factor) => {
+    setZoom((z) => Math.min(250, Math.max(60, Math.round(z * factor))));
+  }, true);
+
   const handleOpenExternal = async () => {
     if (file.fullPath && window.electronAPI?.openExternalFile) {
       await window.electronAPI.openExternalFile(file.fullPath);
@@ -293,6 +353,102 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
 
   const totalSlides = exactSlides.length || fallbackResult?.slideCount || 0;
 
+  const startSlideshow = useCallback((startIdx = 0) => {
+    if (totalSlides === 0) return;
+    setSlideshowIdx(Math.max(0, Math.min(totalSlides - 1, startIdx)));
+    setIsSlideshow(true);
+    setShowSlideshowHud(true);
+    requestAnimationFrame(() => {
+      slideshowRef.current?.requestFullscreen?.().catch(() => {});
+    });
+  }, [totalSlides]);
+
+  const exitSlideshow = useCallback(() => {
+    setIsSlideshow(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && isSlideshow) {
+        setIsSlideshow(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, [isSlideshow]);
+
+  // Render high-resolution slide image for active slideshow slide (and warm next slide)
+  useEffect(() => {
+    if (!isSlideshow || exactSlides.length === 0 || !file.fullPath) return;
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    renderPptxSlideCraft(file.fullPath, slideshowIdx, 3.0)
+      .then((pngBytes) => {
+        if (cancelled) return;
+        const blob = new Blob([pngBytes.slice().buffer], { type: 'image/png' });
+        createdUrl = URL.createObjectURL(blob);
+        setSlideshowImgUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return createdUrl;
+        });
+      })
+      .catch(() => {});
+
+    // Pre-warm next slide
+    if (slideshowIdx + 1 < exactSlides.length) {
+      renderPptxSlideCraft(file.fullPath, slideshowIdx + 1, 3.0).catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSlideshow, slideshowIdx, exactSlides.length, file.fullPath]);
+
+  useEffect(() => {
+    if (!isSlideshow) {
+      setSlideshowImgUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+    }
+  }, [isSlideshow]);
+
+  useEffect(() => {
+    if (!isSlideshow) return;
+    const onSlideKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        exitSlideshow();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'PageDown' || e.key === 'Enter') {
+        e.preventDefault();
+        setSlideshowIdx((i) => Math.min(totalSlides - 1, i + 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Backspace') {
+        e.preventDefault();
+        setSlideshowIdx((i) => Math.max(0, i - 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setSlideshowIdx(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setSlideshowIdx(Math.max(0, totalSlides - 1));
+      }
+    };
+    window.addEventListener('keydown', onSlideKey);
+    return () => window.removeEventListener('keydown', onSlideKey);
+  }, [isSlideshow, totalSlides, exitSlideshow]);
+
+  const handleSlideshowMouseMove = () => {
+    setShowSlideshowHud(true);
+    if (slideshowHudTimerRef.current) clearTimeout(slideshowHudTimerRef.current);
+    slideshowHudTimerRef.current = setTimeout(() => {
+      setShowSlideshowHud(false);
+    }, 2400);
+  };
+
   return (
     <div className="content-area" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg-main)' }}>
       {/* Clean Top Bar */}
@@ -319,10 +475,22 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
             >
               {zoom}%
             </span>
-            <button className="btn-icon" style={{ width: 22, height: 22 }} onClick={() => setZoom((z) => Math.min(180, z + 15))} title="Zoom In">
+            <button className="btn-icon" style={{ width: 22, height: 22 }} onClick={() => setZoom((z) => Math.min(250, z + 15))} title="Zoom In">
               <ZoomIn size={13} />
             </button>
           </div>
+
+          {totalSlides > 0 && (
+            <button
+              className="tool-btn"
+              onClick={() => startSlideshow(0)}
+              title="Start Fullscreen Slideshow"
+              style={{ color: 'var(--text-primary)', fontWeight: 600 }}
+            >
+              <Play size={13} />
+              <span>Slideshow</span>
+            </button>
+          )}
 
           <button className="tool-btn" onClick={handlePrint} disabled={printing} title={printing ? 'Preparing print...' : 'Print Presentation'}>
             <Printer size={14} />
@@ -409,6 +577,124 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
         <span>{totalSlides > 0 ? `Slides 1–${totalSlides} of ${totalSlides}` : file.name}</span>
         <span style={{ color: 'var(--text-dim)' }}>{exactSlides.length > 0 ? 'DeckCraft Rust Renderer' : 'Browser Fallback'}</span>
       </div>
+
+      {/* Fullscreen Slideshow Overlay */}
+      {isSlideshow && (
+        <div
+          ref={slideshowRef}
+          onMouseMove={handleSlideshowMouseMove}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / rect.width;
+            if (relX < 0.25) {
+              setSlideshowIdx((i) => Math.max(0, i - 1));
+            } else {
+              setSlideshowIdx((i) => Math.min(totalSlides - 1, i + 1));
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: '#000000',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            userSelect: 'none',
+            cursor: showSlideshowHud ? 'pointer' : 'none',
+          }}
+        >
+          {exactSlides.length > 0 ? (
+            slideshowImgUrl ? (
+              <img
+                src={slideshowImgUrl}
+                alt={`Slide ${slideshowIdx + 1}`}
+                draggable={false}
+                style={{
+                  maxWidth: '100vw',
+                  maxHeight: '100vh',
+                  width: 'auto',
+                  height: 'auto',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            ) : (
+              <span style={{ color: '#a1a1aa', fontSize: '0.9rem' }}>
+                Loading Slide {slideshowIdx + 1}...
+              </span>
+            )
+          ) : fallbackResult?.slidesHtml[slideshowIdx] ? (
+            <div
+              style={{
+                width: 'min(92vw, 1280px)',
+                aspectRatio: '16 / 9',
+                background: '#ffffff',
+                color: '#0f172a',
+                borderRadius: 6,
+                padding: 32,
+                overflow: 'hidden',
+              }}
+              dangerouslySetInnerHTML={{ __html: fallbackResult.slidesHtml[slideshowIdx] }}
+            />
+          ) : null}
+
+          {/* Auto-hiding Minimalist Slideshow HUD */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: 20,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 12px',
+              borderRadius: 999,
+              background: 'rgba(24, 24, 27, 0.82)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              color: '#fafafa',
+              opacity: showSlideshowHud ? 1 : 0,
+              pointerEvents: showSlideshowHud ? 'auto' : 'none',
+              transition: 'opacity 0.2s ease',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setSlideshowIdx((i) => Math.max(0, i - 1))}
+              disabled={slideshowIdx <= 0}
+              style={{ background: 'transparent', border: 'none', color: slideshowIdx <= 0 ? '#52525b' : '#fafafa', cursor: slideshowIdx <= 0 ? 'default' : 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
+              title="Previous Slide (Left Arrow)"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums', minWidth: 46, textAlign: 'center' }}>
+              {slideshowIdx + 1} / {totalSlides}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSlideshowIdx((i) => Math.min(totalSlides - 1, i + 1))}
+              disabled={slideshowIdx >= totalSlides - 1}
+              style={{ background: 'transparent', border: 'none', color: slideshowIdx >= totalSlides - 1 ? '#52525b' : '#fafafa', cursor: slideshowIdx >= totalSlides - 1 ? 'default' : 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
+              title="Next Slide (Right Arrow / Space)"
+            >
+              <ChevronRight size={16} />
+            </button>
+            <div style={{ width: 1, height: 14, background: 'rgba(255, 255, 255, 0.16)', margin: '0 2px' }} />
+            <button
+              type="button"
+              onClick={exitSlideshow}
+              style={{ background: 'transparent', border: 'none', color: '#e4e4e7', cursor: 'pointer', padding: '4px 6px', display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.74rem', fontWeight: 600 }}
+              title="Exit Slideshow (Esc)"
+            >
+              <Minimize2 size={14} />
+              <span>Exit</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

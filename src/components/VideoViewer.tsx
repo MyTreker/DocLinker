@@ -17,18 +17,56 @@ import {
   PictureInPicture,
   StepForward,
   Check,
-  Sliders
+  Sliders,
+  SkipBack,
+  SkipForward
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, type FileState } from '../utils/stateMemory';
 import { isTauriRuntime, probeVideoCraft, type VideoInfoDto } from '../utils/craftViewers';
+import { collectFolderMediaFiles, ensureFileContentLoaded } from '../utils/fileSystem';
 
 interface VideoViewerProps {
   file: FileItem;
+  allFiles?: FileItem[];
+  isStandaloneLaunch?: boolean;
   onExportNotesToMarkdown?: (markdownContent: string) => void;
 }
 
-export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
+export const VideoViewer: React.FC<VideoViewerProps> = ({ file, allFiles = [], isStandaloneLaunch = false }) => {
+  const [currentVideo, setCurrentVideo] = useState<FileItem>(file);
+  const [loadedVideoUrl, setLoadedVideoUrl] = useState<string>('');
+  useEffect(() => {
+    setCurrentVideo(file);
+  }, [file.id, file.fullPath]);
+
+  const playlistVideos = useMemo(
+    () => collectFolderMediaFiles(allFiles, currentVideo, 'video', isStandaloneLaunch),
+    [allFiles, currentVideo, isStandaloneLaunch]
+  );
+
+  const currentVideoIdx = useMemo(() => {
+    const idx = playlistVideos.findIndex(
+      (item) =>
+        (currentVideo.fullPath && item.fullPath === currentVideo.fullPath) ||
+        item.id === currentVideo.id
+    );
+    return idx >= 0 ? idx : 0;
+  }, [playlistVideos, currentVideo]);
+
+  const goPrevVideo = useCallback(() => {
+    if (playlistVideos.length <= 1) return;
+    const nextIdx = (currentVideoIdx - 1 + playlistVideos.length) % playlistVideos.length;
+    setCurrentVideo(playlistVideos[nextIdx]);
+    setCurrentTime(0);
+  }, [playlistVideos, currentVideoIdx]);
+
+  const goNextVideo = useCallback(() => {
+    if (playlistVideos.length <= 1) return;
+    const nextIdx = (currentVideoIdx + 1) % playlistVideos.length;
+    setCurrentVideo(playlistVideos[nextIdx]);
+    setCurrentTime(0);
+  }, [playlistVideos, currentVideoIdx]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -48,8 +86,8 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
   useEffect(() => {
     let cancelled = false;
     setCraftVideoInfo(null);
-    if (isTauriRuntime() && file.fullPath) {
-      probeVideoCraft(file.fullPath)
+    if (isTauriRuntime() && currentVideo.fullPath) {
+      probeVideoCraft(currentVideo.fullPath)
         .then((info) => {
           if (!cancelled) setCraftVideoInfo(info);
         })
@@ -58,7 +96,7 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
     return () => {
       cancelled = true;
     };
-  }, [file.id, file.fullPath]);
+  }, [currentVideo.id, currentVideo.fullPath]);
   
   // UI Control Overlay auto-hide state
   const [showControls, setShowControls] = useState<boolean>(true);
@@ -72,25 +110,53 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
   const [hoverPos, setHoverPos] = useState<number>(0);
 
   const isDuplicateTab = Boolean(file.isDuplicate || (file.tabId && file.tabId.includes('_dup_')));
-  const fileKey = file.fullPath || file.id;
+  const fileKey = currentVideo.fullPath || currentVideo.id;
   const currentTimeRef = useRef<number>(0);
 
-  // Video Source URL Construction
-  const videoUrl = useMemo(() => {
-    if (file.url) return file.url;
-    if (file.arrayBuffer) {
-      const mime = `video/${file.extension || 'mp4'}`;
-      const blob = new Blob([file.arrayBuffer], { type: mime });
-      return URL.createObjectURL(blob);
-    }
-    return '';
-  }, [file]);
+  // Load Video Source URL (including lazily for neighbor subfolder videos)
+  useEffect(() => {
+    let cancelled = false;
+    let createdBlobUrl: string | null = null;
+
+    const resolveUrl = async () => {
+      let target = currentVideo;
+      if (!target.url && !target.arrayBuffer) {
+        const loaded = await ensureFileContentLoaded({ ...target });
+        if (loaded && !cancelled) {
+          target = { ...target, ...loaded };
+        }
+      }
+      if (cancelled) return;
+
+      if (target.url) {
+        setLoadedVideoUrl(target.url);
+      } else if (target.arrayBuffer) {
+        const mime = `video/${target.extension || 'mp4'}`;
+        const blob = new Blob([target.arrayBuffer], { type: mime });
+        createdBlobUrl = URL.createObjectURL(blob);
+        setLoadedVideoUrl(createdBlobUrl);
+      } else {
+        setLoadedVideoUrl('');
+      }
+    };
+
+    resolveUrl();
+
+    return () => {
+      cancelled = true;
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
+    };
+  }, [currentVideo]);
+
+  const videoUrl = loadedVideoUrl;
 
   const formattedSize = useMemo(() => {
-    if (!file.size) return 'Unknown size';
-    if (file.size < 1024 * 1024) return `${(file.size / 1024).toFixed(1)} KB`;
-    return `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
-  }, [file.size]);
+    if (!currentVideo.size) return 'Unknown size';
+    if (currentVideo.size < 1024 * 1024) return `${(currentVideo.size / 1024).toFixed(1)} KB`;
+    return `${(currentVideo.size / (1024 * 1024)).toFixed(2)} MB`;
+  }, [currentVideo.size]);
 
   // Save video timestamp on unmount / tab switch
   useEffect(() => {
@@ -424,9 +490,9 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
               overflow: 'hidden',
               textOverflow: 'ellipsis',
             }}
-            title={file.name}
+            title={currentVideo.name}
           >
-            {file.name}
+            {currentVideo.name}
           </span>
           <span
             style={{
@@ -441,7 +507,7 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
               flexShrink: 0,
             }}
           >
-            .{file.extension || 'mp4'}
+            .{currentVideo.extension || 'mp4'}
           </span>
           {!isFullscreen && craftVideoInfo && craftVideoInfo.tracks.length > 0 && (
             <span
@@ -778,6 +844,30 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file }) => {
             >
               {isPlaying ? <Pause size={16} /> : <Play size={16} style={{ marginLeft: 2 }} />}
             </button>
+
+            {playlistVideos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={goPrevVideo}
+                  title="Previous Video"
+                  style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center' }}
+                >
+                  <SkipBack size={16} />
+                </button>
+                <span style={{ fontSize: '0.73rem', fontWeight: 600, color: '#a1a1aa', fontVariantNumeric: 'tabular-nums' }}>
+                  {currentVideoIdx + 1}/{playlistVideos.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={goNextVideo}
+                  title="Next Video"
+                  style={{ background: 'transparent', border: 'none', color: '#d4d4d8', cursor: 'pointer', padding: 6, borderRadius: 6, display: 'flex', alignItems: 'center' }}
+                >
+                  <SkipForward size={16} />
+                </button>
+              </>
+            )}
 
             <button
               type="button"

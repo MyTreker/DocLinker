@@ -809,12 +809,80 @@ fn get_saved_directory(app: AppHandle, state: State<AppState>) -> SavedDirectory
     }
 }
 
+#[cfg(target_os = "windows")]
+fn is_nodir_default_handler(path: &Path) -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    let ext = match path.extension().and_then(|e| e.to_str()) {
+        Some(e) if !e.is_empty() => format!(".{}", e),
+        _ => return false,
+    };
+
+    #[link(name = "shlwapi")]
+    extern "system" {
+        fn AssocQueryStringW(
+            flags: u32,
+            str_type: i32,
+            psz_assoc: *const u16,
+            psz_extra: *const u16,
+            psz_out: *mut u16,
+            pcch_out: *mut u32,
+        ) -> i32;
+    }
+
+    const ASSOCF_NONE: u32 = 0;
+    const ASSOCSTR_EXECUTABLE: i32 = 2;
+
+    let assoc_w: Vec<u16> = OsStr::new(&ext).encode_wide().chain(std::iter::once(0)).collect();
+    let open_w: Vec<u16> = OsStr::new("open").encode_wide().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    let mut len: u32 = buf.len() as u32;
+
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_EXECUTABLE,
+            assoc_w.as_ptr(),
+            open_w.as_ptr(),
+            buf.as_mut_ptr(),
+            &mut len,
+        )
+    };
+
+    if hr != 0 || len == 0 {
+        return false;
+    }
+
+    let exe_path = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1)]).to_lowercase();
+    if let Ok(current_exe) = std::env::current_exe() {
+        let current_str = current_exe.to_string_lossy().to_lowercase();
+        if exe_path == current_str {
+            return true;
+        }
+    }
+    exe_path.ends_with("\\nodir.exe") || exe_path.ends_with("/nodir.exe") || exe_path == "nodir.exe"
+}
+
 #[tauri::command]
 fn open_external_file(file_path: String) -> String {
     let path = Path::new(&file_path);
     if file_path.is_empty() || !path.exists() {
         return "File does not exist".to_string();
     }
+
+    #[cfg(target_os = "windows")]
+    if path.is_file() && is_nodir_default_handler(path) {
+        let win_path = file_path.replace('/', "\\");
+        return match std::process::Command::new("rundll32.exe")
+            .args(["shell32.dll,OpenAs_RunDLL", &win_path])
+            .spawn()
+        {
+            Ok(_) => String::new(),
+            Err(err) => err.to_string(),
+        };
+    }
+
     match open::that(path) {
         Ok(_) => String::new(),
         Err(err) => err.to_string(),
@@ -1561,7 +1629,8 @@ async fn create_new_window(
     .inner_size(1366.0, 868.0)
     .min_inner_size(1000.0, 650.0)
     .background_color(tauri::window::Color(11, 15, 25, 255))
-    .resizable(true);
+    .resizable(true)
+    .zoom_hotkeys_enabled(true);
 
     if let (Some(px), Some(py)) = (x, y) {
         builder = builder.position(px.max(0.0), py.max(0.0));
@@ -1626,15 +1695,20 @@ pub fn run() {
             transfer_tab_to_window,
             viewers::inspect_pdf,
             viewers::render_pdf_page,
+            viewers::get_pdf_page_text,
+            viewers::search_pdf,
             viewers::parse_docx,
             viewers::inspect_docx_pages,
             viewers::render_docx_page,
+            viewers::get_docx_page_text,
+            viewers::search_docx,
             viewers::parse_markdown_craft,
             viewers::parse_xlsx,
             viewers::parse_csv,
             viewers::parse_pptx,
             viewers::inspect_pptx_slides,
             viewers::render_pptx_slide,
+            viewers::get_pptx_slide_text,
             viewers::decode_image_craft,
             viewers::probe_video_craft,
         ])

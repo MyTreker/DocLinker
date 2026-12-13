@@ -174,6 +174,7 @@ export function App() {
   });
 
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
+  const [disableSidebarTransition, setDisableSidebarTransition] = useState<boolean>(true);
   const isSessionLoadedRef = useRef<boolean>(false);
   const isSecondaryWindowRef = useRef<boolean>(false);
 
@@ -205,15 +206,16 @@ export function App() {
 
         if (launchFiles.length > 0 && !detachedTab?.file) {
           isSecondaryWindowRef.current = true;
-          setMainDir({
-            ...EMPTY_MAIN_DIRECTORY,
-            name: 'noDir',
-            path: '',
-            subDirectories: [],
-            files: [],
-            allVaults: []
-          });
           setIsSidebarVisible(false);
+
+          const flattenAllMediaFiles = (items: FileItem[]): FileItem[] => {
+            const res: FileItem[] = [];
+            for (const item of items) {
+              if (item.type !== 'folder') res.push(item);
+              if (item.children) res.push(...flattenAllMediaFiles(item.children));
+            }
+            return res;
+          };
 
           const openedLaunchTabs: FileItem[] = [];
           for (let i = 0; i < launchFiles.length; i++) {
@@ -224,6 +226,41 @@ export function App() {
               tabId: uniqueTabId
             });
           }
+
+          let importedMediaFiles: FileItem[] = [];
+          const primaryLaunch = openedLaunchTabs[0];
+          const primaryType = primaryLaunch ? getFileType(primaryLaunch.name).type : 'other';
+          if (
+            primaryLaunch?.fullPath &&
+            (primaryType === 'image' || primaryType === 'audio' || primaryType === 'video') &&
+            window.electronAPI?.scanDirectory
+          ) {
+            try {
+              const parentDir = primaryLaunch.fullPath.replace(/[\\/][^\\/]+$/, '');
+              if (parentDir) {
+                const scanned = await window.electronAPI.scanDirectory(parentDir);
+                const dirItems: FileItem[] = Array.isArray(scanned) ? scanned : (scanned?.files || []);
+                const flat = flattenAllMediaFiles(dirItems);
+                importedMediaFiles = flat.filter((item) => {
+                  const t = getFileType(item.name).type;
+                  if (t === primaryType) return true;
+                  if (primaryType === 'audio' && t === 'image') {
+                    return /^(cover|folder|album|front|art)\b/i.test(item.name.replace(/\.[^.]+$/, ''));
+                  }
+                  return false;
+                });
+              }
+            } catch {}
+          }
+
+          setMainDir({
+            ...EMPTY_MAIN_DIRECTORY,
+            name: 'noDir',
+            path: '',
+            subDirectories: [],
+            files: importedMediaFiles,
+            allVaults: []
+          });
 
           if (openedLaunchTabs.length > 0) {
             const target = openedLaunchTabs[0];
@@ -380,6 +417,7 @@ export function App() {
       } finally {
         isSessionLoadedRef.current = true;
         setIsInitialLoading(false);
+        requestAnimationFrame(() => setDisableSidebarTransition(false));
       }
     }
     loadSavedDirectory();
@@ -1155,7 +1193,16 @@ export function App() {
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown, true);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
+    const preventPagePinchZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', preventPagePinchZoom, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown, true);
+      window.removeEventListener('wheel', preventPagePinchZoom);
+    };
   }, [
     activeFile,
     openTabs,
@@ -1818,11 +1865,11 @@ export function App() {
         if (file.extension?.toLowerCase() === 'svg' || file.name.toLowerCase().endsWith('.svg')) {
           return <SvgViewer key={key} file={file} />;
         }
-        return <ImageViewer key={key} file={file} />;
+        return <ImageViewer key={key} file={file} allFiles={mainDir.files} isStandaloneLaunch={mainDir.path === ''} />;
       case 'video':
-        return <VideoViewer key={key} file={file} />;
+        return <VideoViewer key={key} file={file} allFiles={mainDir.files} isStandaloneLaunch={mainDir.path === ''} />;
       case 'audio':
-        return <AudioViewer key={key} file={file} allFiles={mainDir.files} />;
+        return <AudioViewer key={key} file={file} allFiles={mainDir.files} isStandaloneLaunch={mainDir.path === ''} />;
       case 'yt':
         return (
           <YtViewer 
@@ -2113,7 +2160,7 @@ export function App() {
             position: 'relative',
             flexShrink: 0,
             borderRight: '1px solid var(--border-color)',
-            transition: isDraggingSidebarResizer.current ? 'none' : 'width 0.18s cubic-bezier(0.2, 0, 0, 1)',
+            transition: (isDraggingSidebarResizer.current || disableSidebarTransition) ? 'none' : 'width 0.18s cubic-bezier(0.2, 0, 0, 1)',
           }}
         >
           <Sidebar 

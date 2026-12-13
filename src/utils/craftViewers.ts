@@ -180,6 +180,36 @@ export async function inspectPdfCraft(filePath: string): Promise<PdfDocumentInfo
   return invoke<PdfDocumentInfo>('inspect_pdf', { filePath });
 }
 
+export interface PdfSearchMatchDto {
+  pageNumber: number;
+  matchIndex: number;
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  rotationDeg?: number;
+}
+
+export async function searchPdfCraft(
+  filePath: string,
+  query: string,
+): Promise<PdfSearchMatchDto[]> {
+  return invoke<PdfSearchMatchDto[]>('search_pdf', {
+    filePath,
+    query,
+  });
+}
+
+export async function getPdfPageTextCraft(
+  filePath: string,
+  pageIndex: number,
+): Promise<PageTextSpanDto[]> {
+  return invoke<PageTextSpanDto[]>('get_pdf_page_text', {
+    filePath,
+    pageIndex,
+  });
+}
+
 export async function renderPdfPageCraft(
   filePath: string,
   pageIndex: number,
@@ -203,6 +233,36 @@ export async function parseDocxCraft(filePath: string): Promise<WordDocumentDto>
 
 export async function inspectDocxPagesCraft(filePath: string): Promise<PdfDocumentInfo> {
   return invoke<PdfDocumentInfo>('inspect_docx_pages', { filePath });
+}
+
+export interface PageTextSpanDto {
+  text: string;
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  fontSizePt: number;
+  rotationDeg?: number;
+}
+
+export async function searchDocxCraft(
+  filePath: string,
+  query: string,
+): Promise<PdfSearchMatchDto[]> {
+  return invoke<PdfSearchMatchDto[]>('search_docx', {
+    filePath,
+    query,
+  });
+}
+
+export async function getDocxPageTextCraft(
+  filePath: string,
+  pageIndex: number,
+): Promise<PageTextSpanDto[]> {
+  return invoke<PageTextSpanDto[]>('get_docx_page_text', {
+    filePath,
+    pageIndex,
+  });
 }
 
 export async function renderDocxPageCraft(
@@ -251,6 +311,16 @@ export async function renderPptxSlideCraft(
     scale,
   });
   return res instanceof Uint8Array ? res : new Uint8Array(res);
+}
+
+export async function getPptxSlideTextCraft(
+  filePath: string,
+  slideIndex: number,
+): Promise<PageTextSpanDto[]> {
+  return invoke<PageTextSpanDto[]>('get_pptx_slide_text', {
+    filePath,
+    slideIndex,
+  });
 }
 
 export async function decodeImageCraft(filePath: string): Promise<ImageInfoDto> {
