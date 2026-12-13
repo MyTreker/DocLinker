@@ -1,6 +1,6 @@
 # noDir v1.0.0 Release Notes (Windows Desktop & Installer Release)
 
-**Release Date**: December 11, 2026  
+**Release Date**: December 13, 2026  
 **Build Target**: Windows Standalone NSIS Installer (`noDir_1.0.0_x64-setup.exe`) & Binary (`nodir.exe`)  
 **Installer Output**: `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`  
 **Build Command**: `npm run tauri:build -- --ignore-version-mismatches --bundles nsis`
@@ -21,7 +21,9 @@
   - Drop files or folders from anywhere onto any subfolder, the vault header pill, or any blank space in the **Open Directory** area to copy them directly into the target folder or main vault root.
   - **Spring-Loaded Auto-Expand & Restore**: Hovering over a collapsed folder during a drag automatically expands it; moving away or cancelling without dropping automatically restores auto-opened folders to their pre-drag state.
 - **Open with noDir (File Explorer Integration)**:
-  - Registered Windows file associations (`bundle.fileAssociations` in `tauri.conf.json`) for Markdown, PDF, Office/Spreadsheets, Notebooks, YouTube Notes, Code, and Media files so any file opened from Windows File Explorer launches directly into a `noDir` tab (with clean `noDir` header and collapsed sidebar when opened standalone).
+  - Registered Windows file associations (`bundle.fileAssociations` in `tauri.conf.json`) with dedicated file-type icons for Markdown, PDF, Office/Spreadsheets, Notebooks, YouTube Notes, Code, and Media files so any file opened from Windows File Explorer launches directly into a `noDir` tab (with clean `noDir` header and instant collapsed sidebar without animation).
+  - Opening an **image**, **audio**, or **video** file from File Explorer automatically imports all matching media files from its subfolder for seamless next/previous browsing and playback.
+  - **Open Externally**: Opens the Windows **"Open with"** app chooser when `noDir` is the default handler so you can pick another application directly.
 - **Open in File Explorer Context Action**: Context menu option on folders, files, and blank sidebar space to open the corresponding directory directly in Windows File Explorer.
 
 ### 2. Minimalist Monochrome UI & Navigation Refinements
@@ -34,7 +36,13 @@
 - **Theme-Matched Scrollbars**:
   - Styled scrollbars across Excel/CSV tables, Markdown code blocks, and panels to match the active light/dark theme.
 - **Streamlined Tab Bar & Quick Search**: Drag-and-drop tab reordering, split panes, `+` tab quick search with recently opened files (`Ctrl+K`), and keyboard tab switching (`Ctrl+1..9`).
-- **Dynamic Sidebar Search**: Live search automatically expands matching folders and restores collapsed state when cleared.
+- **Unified Sidebar Toolbar & Compact File Tree**:
+  - Combined New File, Sort Order (`Name` / `Date` / `Type` indicator), Collapse/Expand Folders, and Search Vault into a unified segmented toolbar.
+  - Always-open **Open Directory** section with quick **New Folder** action, compact file/folder rows, smooth rotating chevrons, and subtle depth guide lines.
+- **2-Pane Split Screen & Duplicate Tab Stability**:
+  - Redesigned 2-pane split-screen mechanism (`1` or `2` panes) and fixed duplicate-tab state conflicts across all viewers.
+- **Trackpad Pinch-to-Zoom**:
+  - Added smooth 2-finger trackpad and touch pinch-to-zoom (`usePinchZoom`) across viewers and the dashboard graph.
 
 ### 3. Document, Spreadsheet, Notebook & Code Viewers
 - **Markdown Viewer & Split Editor (`.md`, `.markdown`, `.txt`)**:
@@ -45,9 +53,9 @@
 - **Jupyter Notebooks (`.ipynb`)**:
   - Redesigned notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`), featuring dark-theme code cells across both light and dark app themes, clear active cell and error indicators, and a streamlined toolbar.
 - **Native Rust Document & Spreadsheet Engines**:
-  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with a clean header and per-file position memory.
-  - **Word (`.docx`, `.doc`)**: Native `wordcraft` page layout & rasterizer (`DocxViewer`).
-  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp`)**: Native `deckcraft` slide viewer (`PptxViewer`).
+  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with crisp high-DPI zoom, selectable/copyable text overlay (`CraftTextOverlay`), full-document text search with match highlights, and per-file position memory.
+  - **Word (`.docx`, `.doc`)**: Native `wordcraft` page layout & rasterizer (`DocxViewer`) with crisp high-DPI zoom, selectable/copyable text layer, and in-document text search with highlights.
+  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp`)**: Native `deckcraft` slide viewer (`PptxViewer`) with selectable slide text and **Fullscreen Slideshow** mode.
   - **Excel & CSV (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)**: Interactive Rust-parsed table viewers (`XlsxViewer`, `CsvViewer`).
 
 ### 4. Media Viewers & Knowledge Graph
@@ -55,8 +63,8 @@
   - JSON-structured `.yt` files with a **Videos** drawer for adding video or playlist URLs (automatically importing playlist videos), ordered playback with auto-advance, inline title renaming, and live playback controls.
 - **Minimalist CD Audio Player**:
   - Supports `.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`, `.wma`, and `.weba` with spinning CD + ID3v2/FLAC album art extraction (plus folder cover fallback), same-subfolder **Up Next** queue, Shuffle, Repeat (`off` / `all` / `one`), and playback speed controls.
-- **Image, SVG & Video Viewers**: Dedicated Image viewer, SVG viewer, and local Video player.
-- **2D Vault Graph & Executive Summary**: Interactive force-directed knowledge graph with node inspector, zoom/physics HUD, and Summary Analytics charts (**File Types**, **Hub Notes**, **Folders**, **Storage**).
+- **Image, SVG & Video Viewers**: Dedicated Image viewer, SVG viewer, and modernized local Video player (with streamlined fullscreen controls that hide speed and screenshot buttons).
+- **2D Vault Graph & Executive Summary**: Interactive force-directed knowledge graph with pre-settled hierarchical radial layout and stabilized physics (no initial scatter), node inspector, zoom/physics HUD, and Summary Analytics charts (**File Types**, **Hub Notes**, **Folders**, **Storage**).
 
 ---
 
