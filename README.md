@@ -1,52 +1,45 @@
 <p align="center">
-  <img src="nodirlogo.png" alt="noDir Logo" width="200" />
+  <img src="nodirlogo.png" alt="noDir Logo" width="140" />
 </p>
 
 <h1 align="center">noDir</h1>
 
 <p align="center">
-  A fast, local-first desktop workspace for notes, code, notebooks, documents, media, and visual knowledge graphs — built with <strong>Tauri v2</strong>, <strong>Rust</strong>, <strong>React</strong>, and <strong>TypeScript</strong>.
+  <strong>One local folder. Every file, native.</strong><br />
+  A fast, local-first desktop workspace for notes, code, Jupyter notebooks, PDFs, Office documents, media, and 2D knowledge graphs — built with <strong>Tauri v2</strong>, <strong>Rust</strong>, <strong>React</strong>, and <strong>TypeScript</strong>.
+</p>
+
+<p align="center">
+  <a href="https://tott1o.github.io/noDir/"><strong>Website</strong></a> ·
+  <a href="https://tott1o.github.io/noDir/guide/"><strong>User Guide</strong></a> ·
+  <a href="https://tott1o.github.io/noDir/docs/"><strong>Open-Source Docs</strong></a> ·
+  <a href="https://github.com/tott1o/noDir/releases/latest"><strong>Download v1.0.0 (Windows)</strong></a>
+</p>
+
+<p align="center">
+  <img src="screenshots/dashboard-graph.png" alt="noDir 2D Vault Knowledge Graph" width="900" />
 </p>
 
 ---
 
-## Features
+## Highlights
 
-### Workspace & File Management
-- **Open Directory Explorer**: Always-open directory tree with a unified 4-button segmented toolbar (New File, visible Sort Order `Name`/`Date`/`Type`, Collapse/Expand Folders, Search Vault), **Starred Notes**, compact file rows with depth guide lines, and clean active file highlighting.
-- **Native OS Drag & Drop**:
-  - **Drag out** files and folders from `noDir` to anywhere (Windows Explorer, Desktop, VS Code, browsers, etc.).
-  - **Drag in** files and folders from anywhere onto the **main folder** (vault pill or blank directory space) or any subfolder; hovering over closed folders auto-opens them and automatically closes them back to their pre-drag state if you move away or cancel without dropping.
-- **Windows File Explorer Integration**:
-  - **"Open with noDir"** & Windows file associations with dedicated file-type icons for Markdown, PDF, Spreadsheets, and Documents — open any supported file directly from File Explorer in clean single-file mode (instant collapsed sidebar with no animation, displaying `noDir`).
-  - Opening an **image**, **audio**, or **video** file from File Explorer automatically imports all matching media files from its subfolder; **Open Externally** launches the Windows **"Open with"** app chooser when `noDir` is the default handler.
-  - Sidebar context menu includes **Open in File Explorer** / **Open Folder in Explorer**, New File / New Folder (with automatic file-type detection), Cut / Copy / Paste, Rename, Star, Delete, and Open in New Tab.
-- **Multi-Window, Tabs, Split Panes & Pinch-to-Zoom**:
-  - Browser-style tab dragging: drag tabs vertically out of the tab bar to move them into another open `noDir` window or drop outside to detach into a new window; right-click tabs for **Move to Other Window** / **Move Tab to New Window**.
-  - Open blank secondary windows (`Ctrl+Shift+N`) with no duplicated open tabs, reorder tabs, use the 2-pane split-screen engine, quick search (`Ctrl+K` / `+`), keyboard navigation (`Ctrl+1..9`), 2-finger trackpad pinch-to-zoom, and theme presets (`full-black`, `dark`, `sepia`, `light`).
-- **2D Vault Graph & Summary**: Interactive force-directed knowledge graph with pre-settled hierarchical radial layout (no initial scatter), node inspector, zoom/physics HUD, and Summary Analytics (**File Types**, **Hub Notes**, **Folders**, **Storage**).
-- **Unified Settings & Global UI Scale**: Configure themes, **App UI Scale (Icons & Text)** (`75%`–`150%`, default `100%`), typography, viewer defaults, editor options, and keyboard shortcuts from the settings modal.
+### Workspace & Windows Integration
+- **Zero-Lock Local Vaults**: Open any folder on disk with a unified 4-button sidebar toolbar (New File, visible `Name`/`Date`/`Type` Sort Order, Collapse/Expand Folders, and Vault Search), **Starred Notes**, and compact tree lines.
+- **Native OS Drag & Drop**: Drag files and folders out to Explorer, Desktop, VS Code, or browsers; drop external files onto any folder or the vault root with spring-loaded auto-expand and automatic restore on cancel.
+- **Windows File Explorer Integration**: Custom file-type icons for Markdown, PDF, Office, Spreadsheets, Notebooks, and Media. Opening a file from Explorer launches directly into a clean single-file window without disturbing your saved vault tabs, and automatically queues sibling images, audio, or video from the same subfolder.
+- **Multi-Window Tabs & 2-Pane Split**: Detach and drag tabs between windows like a browser, toggle 2-pane split screen (`Ctrl+\`), jump with `Ctrl+K` / `Ctrl+1..9`, zoom with 2-finger trackpad pinch, and customize 4 themes (`full-black`, `dark`, `sepia`, `light`) plus global UI scale (`75%`–`150%`).
 
-### Viewers & Supported Formats
-- **Markdown Viewer & Split Editor (`.md`, `.markdown`, `.txt`)**:
-  - Opens in **Preview** mode by default, with **Split** (resizable divider + synchronized scrolling) and **Edit** modes, manual save (`Ctrl+S`), and undo/redo history.
-  - GitHub-style Markdown rendering with **KaTeX** math, **Mermaid** diagrams, **Outline (TOC)** sidebar, font size stepper, word/line/character/reading-time footer, theme-matched code/table scrollbars, and **100% offline Read Aloud (TTS)** with active paragraph highlighting.
-- **Code Editor & Terminal (`.js`, `.ts`, `.py`, `.rs`, `.java`, `.cpp`, `.c`, `.html`, `.css`, `.json`, `.sql`, `.xml`, `.yaml`, `.sh`, `.go`)**:
-  - Multi-language CodeMirror 6 editor with selectable themes, customizable font size/tab size/word wrap, and an integrated desktop shell terminal.
-- **Jupyter Notebooks (`.ipynb`)**:
-  - Modern notebook interface powered by a persistent local Python kernel (`run_python_cell_fast` / `restart_python_kernel`), with integrated cell headers, hover-reveal **+ Code / + Text** insert dividers, duplicate cell, structured error cards (**Copy** & traceback **Hide/Details** toggle), and dark-themed code cells paired with theme-aware Markdown cells.
-- **Documents & Presentations**:
-  - **PDF (`.pdf`)**: Native Rust-rendered viewer (`PdfViewer`) with crisp high-DPI zoom, selectable/copyable text overlay (`CraftTextOverlay`), full-document text search with match highlights, and per-file position memory.
-  - **Word (`.docx`, `.doc`)**: Native `wordcraft` page layout & rasterizer (`DocxViewer`) with crisp high-DPI zoom, selectable/copyable text layer, and in-document text search with highlights.
-  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp`)**: Native `deckcraft` slide viewer (`PptxViewer`) with selectable slide text and **Fullscreen Slideshow** mode.
-- **Spreadsheets & Data (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)**:
-  - Interactive Rust-parsed table viewers (`XlsxViewer`, `CsvViewer`) with dedicated spreadsheet icons across the sidebar, tabs, and quick search.
-- **YouTube Notes (`.yt`, `.ytvd`, `.ytpy`)**:
-  - JSON-structured `.yt` files with a **Videos** drawer for adding video or playlist URLs (automatically importing all playlist videos), ordered playback with auto-advance, inline title renaming, and live seek/speed controls.
-- **Minimalist CD Audio Player (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`, `.wma`, `.weba`)**:
-  - Spinning CD + ID3v2/FLAC album art extraction (plus folder cover fallback), same-subfolder **Up Next** queue, Shuffle, Repeat (`off` / `all` / `one`), and playback speed controls.
-- **Image & Video Viewers (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.mp4`, `.webm`, `.mov`, `.mkv`, `.ogv`)**:
-  - Dedicated Image viewer, SVG viewer, and modernized local Video player (with streamlined fullscreen controls that hide speed and screenshot buttons).
+### Native Viewers & Built-in Tools
+- **Markdown, Smart Outline & Offline Read Aloud (`.md`, `.markdown`, `.txt`)**: Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams, saved font-size scaling with proportional column widening (`>17px`), active-section Outline TOC, and 100% offline Read Aloud (skipping TOC blocks and heading subtopic numbers).
+- **Native Rust PDF, Word, PowerPoint & Spreadsheets**:
+  - **PDF (`.pdf`)** via `hayro`: high-DPI zoom, drag-to-copy text selection, full-document search with highlights, and per-file page memory.
+  - **Word (`.docx`, `.doc`)** via `wordcraft`: crisp page rendering, selectable text, and in-document search.
+  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.odp`)** via `deckcraft`: sharp slide rendering, selectable text, and Fullscreen Slideshow mode.
+  - **Excel & CSV (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)** via `craft-xlsx` / `craft-csv`: fast spreadsheet grid with cell inspection and CSV export.
+- **Code Editor, Terminal & Jupyter (`.ipynb`)**: CodeMirror 6 IDE for 15+ languages with an integrated shell terminal, plus local Python kernel execution for `.ipynb` cells, inline plots, and structured error cards.
+- **Media & YouTube Notes**: Spinning CD Audio Player with ID3/FLAC album art and `Up Next` subfolder queue, distraction-free fullscreen Video Player, Image/SVG viewers, and JSON `.yt` playlist study notes.
+- **2D Vault Graph & Summary**: Pre-settled radial knowledge graph with Large-Icon Folder Explorer (double-click any folder node) and a Summary Analytics dashboard (**File Types**, **Hub Notes**, **Folders**, **Storage**).
 
 ---
 
@@ -54,54 +47,46 @@
 
 - **Frontend**: React, TypeScript, Vite, CodeMirror 6, KaTeX, Mermaid, Lucide Icons
 - **Desktop & Backend**: Tauri v2, Rust (`craft-*`, `wordcraft-*`, `deckcraft-*`, `hayro`, `drag`, `notify`)
+- **Website & Docs**: Next.js (static export deployed to GitHub Pages)
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
-
-- **Node.js** (v18+ recommended) & **npm**
+- **Node.js** (v18+) & **npm**
 - **Rust & Cargo** (stable toolchain)
-- **Tauri v2 system prerequisites** (on Windows: Microsoft Edge WebView2 & MSVC Build Tools)
+- **Windows Tauri v2 prerequisites**: Microsoft Edge WebView2 Runtime & MSVC C++ Build Tools
 
-### Install Dependencies
+### Install & Run
 
 ```bash
+# Install dependencies
 npm install
-```
 
-### Run in Development
-
-Frontend only:
-
-```bash
+# Run frontend only (Vite)
 npm run dev
-```
 
-Full Tauri Desktop App:
-
-```bash
+# Run full Tauri desktop app
 npm run tauri -- dev -- --no-default-features
 ```
 
-### Build
-
-Frontend production bundle:
+### Build Windows Installer
 
 ```bash
 npm run build
-```
-
-Windows Desktop & NSIS Installer (`.exe`):
-
-```bash
 npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 ```
 
-Build outputs:
-- **Installer**: `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`
-- **Standalone Binary**: `src-tauri/target/release/nodir.exe`
+Installer output: `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`
+
+### Website & Docs (`website/`)
+
+```bash
+cd website
+npm install
+npm run dev
+```
 
 ---
 
@@ -112,15 +97,23 @@ noDir/
 ├── public/                 # Static assets & official noDir icons
 ├── src/
 │   ├── components/         # Viewers (Markdown, Code, Jupyter, PDF, DOCX, PPTX, CSV/XLSX, YT, Audio, Graph)
-│   ├── utils/              # File system, metadata, state memory, parsers
-│   ├── App.tsx             # Main workspace, tabs, split panes & global shortcuts
+│   ├── utils/              # File system, metadata, state memory, pinch-zoom, parsers
+│   ├── App.tsx             # Main workspace, tabs, 2-pane split & global shortcuts
 │   └── index.css           # Theme variables & component styling
 ├── src-tauri/
 │   ├── src/                # Rust backend commands & native document engines
-│   ├── icons/              # Generated Tauri app icons
-│   ├── build.rs            # Resource & icon rebuild triggers
+│   ├── vendor/             # ArtCraft, WordCraft, DeckCraft, and hayro crates
+│   ├── icons/              # Tauri app & file-type icons
 │   ├── Cargo.toml
 │   └── tauri.conf.json
-├── index.html
-└── package.json
+├── website/                # Next.js showcase, user guide, and open-source docs
+├── CONTRIBUTING.md
+├── RELEASE_NOTES.md
+└── README.md
 ```
+
+---
+
+## Contributing & Releases
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request guidelines and [RELEASE_NOTES.md](RELEASE_NOTES.md) for v1.0.0 release details.
