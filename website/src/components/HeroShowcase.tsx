@@ -31,7 +31,8 @@ export default function HeroShowcase({ items }: { items: ScreenshotSpec[] }) {
   const current = slides[activeIdx] || items[0];
   if (!current) return null;
 
-  const src = `/screenshots/${current.filename}`;
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+  const src = `${basePath}/screenshots/${current.filename}`;
 
   return (
     <>

@@ -1,12 +1,14 @@
 import React from 'react';
 import Link from 'next/link';
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 export default function SiteFooter() {
   return (
     <footer className="footer">
       <div className="container footer-inner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img src="/nodirlogo.png" alt="noDir" width={20} height={20} />
+          <img src={`${basePath}/nodirlogo.png`} alt="noDir" width={20} height={20} />
           <span>
             <strong>noDir</strong> v1.0.0 — Open-source local-first desktop workspace.
           </span>

@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import './globals.css';
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 export const metadata: Metadata = {
   title: 'noDir — Local-First Desktop Workspace for Notes, Code, Docs & Knowledge Graphs',
   description:
     'A fast, local-first desktop workspace built with Tauri v2, Rust, React, and TypeScript. Native PDF/DOCX/PPTX/XLSX viewers, Jupyter notebooks, Markdown, media players, and 2D knowledge graphs.',
   icons: {
-    icon: '/nodirlogo.png',
+    icon: `${basePath}/nodirlogo.png`,
   },
 };
 

@@ -13,7 +13,8 @@ export interface ScreenshotSpec {
 export default function ScreenshotFrame({ spec }: { spec: ScreenshotSpec }) {
   const [missing, setMissing] = useState(false);
   const [zoomed, setZoomed] = useState(false);
-  const src = `/screenshots/${spec.filename}`;
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+  const src = `${basePath}/screenshots/${spec.filename}`;
 
   const media = missing ? (
     <div className="screenshot-placeholder">

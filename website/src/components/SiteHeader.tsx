@@ -2,6 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import { Github } from 'lucide-react';
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 export default function SiteHeader({
   active = 'home',
 }: {
@@ -12,7 +14,7 @@ export default function SiteHeader({
       <div className="container navbar-inner">
         <Link href="/" className="brand">
           <img
-            src="/nodirlogo.png"
+            src={`${basePath}/nodirlogo.png`}
             alt="noDir Logo"
             width={28}
             height={28}
