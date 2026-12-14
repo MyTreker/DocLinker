@@ -35,7 +35,7 @@ const DEFAULT_READING_PREFS: Partial<ReadingSettings> = {
 
 const THEME_PRESETS = [
   { id: 'full-black' as const, label: 'OLED Black', subtitle: 'Pure contrast', bg: '#000000', surface: '#0d1117', accent: '#3b82f6', text: '#f8fafc' },
-  { id: 'dark' as const, label: 'Dark Studio', subtitle: 'Slate midnight', bg: '#0f172a', surface: '#1e293b', accent: '#6366f1', text: '#f1f5f9' },
+  { id: 'dark' as const, label: 'Dark Studio', subtitle: 'Neutral charcoal', bg: '#141415', surface: '#242427', accent: '#6366f1', text: '#ececef' },
   { id: 'sepia' as const, label: 'Warm Sepia', subtitle: 'Soft paper tint', bg: '#fbf0d9', surface: '#f3e5c8', accent: '#d97706', text: '#292524' },
   { id: 'light' as const, label: 'Light Paper', subtitle: 'Crisp daylight', bg: '#ffffff', surface: '#f1f5f9', accent: '#0284c7', text: '#0f172a' }
 ];

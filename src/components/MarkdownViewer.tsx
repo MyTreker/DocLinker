@@ -13,7 +13,9 @@ import {
   FileText,
   Undo2,
   Redo2,
-  Volume2
+  Volume2,
+  Search,
+  X
 } from 'lucide-react';
 import type { FileItem, ReadingSettings } from '../types';
 import { 
@@ -76,8 +78,22 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   const syncSourceRef = useRef<'none' | 'editor' | 'preview'>('none');
   const lastSavedContentRef = useRef<string>(file.content || '');
 
-  const [fontSize, setFontSize] = useState<number>(16);
+  const [fontSize, setFontSize] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('notestack_md_font_size_v1'));
+      if (Number.isFinite(saved) && saved >= 12 && saved <= 26) return saved;
+    } catch {}
+    return 16;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('notestack_md_font_size_v1', String(fontSize));
+    } catch {}
+  }, [fontSize]);
   const [showToc, setShowToc] = useState<boolean>(false);
+  const [tocFilter, setTocFilter] = useState<string>('');
+  const [activeTocIndex, setActiveTocIndex] = useState<number>(0);
   const [activeLine, setActiveLine] = useState<number>(1);
 
   // Local Read Aloud State
@@ -103,7 +119,19 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     clearDomSectionHighlight(previewEl);
     if (!paraInfo) return;
 
-    // 2. Query all renderable structural block nodes inside preview pane
+    // 2. Direct 1:1 DOM index match (eliminates duplicate-word jumping completely)
+    const directEl = previewEl.querySelector<HTMLElement>(`[data-tts-idx="${paraInfo.index}"]`);
+    if (directEl) {
+      directEl.classList.add('tts-section-reading-active');
+      const badge = document.createElement('span');
+      badge.className = 'tts-section-badge';
+      badge.innerHTML = '<span class="tts-badge-dot"></span>Reading';
+      directEl.appendChild(badge);
+      directEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    // 3. Fallback: Query renderable structural block nodes inside preview pane
     const blocks = Array.from(
       previewEl.querySelectorAll<HTMLElement>(
         'p, h1, h2, h3, h4, h5, h6, li, pre, tr, .study-callout-title, .bq-card'
@@ -425,19 +453,39 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     return content.split('\n').length;
   }, [content]);
 
-  const scrollToHeading = useCallback((id: string, text: string) => {
+  const scrollToHeading = useCallback((id: string, text: string, line?: number, tocIdx?: number) => {
+    if (typeof tocIdx === 'number') {
+      setActiveTocIndex(tocIdx);
+    }
     requestAnimationFrame(() => {
       const cleanId = id.replace(/^#/, '').trim();
       const slug = cleanId.toLowerCase().replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '');
 
-      // 1. Scroll Preview Pane to target heading
+      // 1. Scroll Preview Pane to target heading (supporting duplicate heading names via occurrence order)
       if (previewRef.current) {
-        let headingEl = (
-          previewRef.current.querySelector(`[id="${cleanId}"]`) ||
-          previewRef.current.querySelector(`[id="heading-${cleanId}"]`) ||
-          previewRef.current.querySelector(`[id="${slug}"]`) ||
-          previewRef.current.querySelector(`[id="heading-${slug}"]`)
-        ) as HTMLElement | null;
+        let headingEl: HTMLElement | null = null;
+        if (typeof tocIdx === 'number') {
+          const sameIdIndices: number[] = [];
+          tocItems.forEach((t, i) => {
+            if (t.id === id || t.id === `heading-${slug}`) sameIdIndices.push(i);
+          });
+          const occurrence = Math.max(0, sameIdIndices.indexOf(tocIdx));
+          const matchingEls = Array.from(
+            previewRef.current.querySelectorAll(`[id="${cleanId}"], [id="heading-${cleanId}"], [id="${slug}"], [id="heading-${slug}"]`)
+          ) as HTMLElement[];
+          if (matchingEls.length > occurrence) {
+            headingEl = matchingEls[occurrence];
+          }
+        }
+
+        if (!headingEl) {
+          headingEl = (
+            previewRef.current.querySelector(`[id="${cleanId}"]`) ||
+            previewRef.current.querySelector(`[id="heading-${cleanId}"]`) ||
+            previewRef.current.querySelector(`[id="${slug}"]`) ||
+            previewRef.current.querySelector(`[id="heading-${slug}"]`)
+          ) as HTMLElement | null;
+        }
 
         if (!headingEl) {
           const headings = previewRef.current.querySelectorAll('h1, h2, h3, h4, h5, h6, .study-heading-section');
@@ -453,27 +501,71 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         }
       }
 
-      // 2. Scroll Source Editor to corresponding line & set cursor position
+      // 2. Scroll Source Editor directly to exact heading line (or fallback text search)
       if (sourceRef.current) {
-        const lines = content.split('\n');
-        const cleanTargetText = text.toLowerCase().trim();
-        const cleanIdText = cleanId.replace(/^heading-/, '').replace(/-/g, ' ').toLowerCase().trim();
-        let targetLineIdx = -1;
+        if (typeof line === 'number' && line > 0) {
+          sourceRef.current.scrollToLine(line);
+        } else {
+          const lines = content.split('\n');
+          const cleanTargetText = text.toLowerCase().trim();
+          const cleanIdText = cleanId.replace(/^heading-/, '').replace(/-/g, ' ').toLowerCase().trim();
+          let targetLineIdx = -1;
 
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i].toLowerCase();
-          if (line.startsWith('#') && (line.includes(cleanTargetText) || (cleanIdText && line.includes(cleanIdText)))) {
-            targetLineIdx = i;
-            break;
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i].toLowerCase();
+            if (l.startsWith('#') && (l.includes(cleanTargetText) || (cleanIdText && l.includes(cleanIdText)))) {
+              targetLineIdx = i;
+              break;
+            }
           }
-        }
 
-        if (targetLineIdx !== -1) {
-          sourceRef.current?.scrollToLine(targetLineIdx + 1);
+          if (targetLineIdx !== -1) {
+            sourceRef.current.scrollToLine(targetLineIdx + 1);
+          }
         }
       }
     });
-  }, [content]);
+  }, [content, tocItems]);
+
+  // Track active heading in Outline as the user scrolls Preview or moves cursor in Edit mode
+  useEffect(() => {
+    if (!showToc || tocItems.length === 0) return;
+
+    if (activeMode === 'edit') {
+      let currentIdx = 0;
+      for (let i = 0; i < tocItems.length; i++) {
+        if ((tocItems[i].line || 0) <= activeLine) {
+          currentIdx = i;
+        } else {
+          break;
+        }
+      }
+      setActiveTocIndex(currentIdx);
+      return;
+    }
+
+    const container = previewRef.current;
+    if (!container) return;
+
+    const updateActiveOnScroll = () => {
+      const headingEls = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
+      if (headingEls.length === 0) return;
+      const topThreshold = container.getBoundingClientRect().top + 90;
+      let activeDomIdx = 0;
+      for (let i = 0; i < headingEls.length; i++) {
+        if (headingEls[i].getBoundingClientRect().top <= topThreshold) {
+          activeDomIdx = i;
+        } else {
+          break;
+        }
+      }
+      setActiveTocIndex(Math.min(activeDomIdx, tocItems.length - 1));
+    };
+
+    updateActiveOnScroll();
+    container.addEventListener('scroll', updateActiveOnScroll, { passive: true });
+    return () => container.removeEventListener('scroll', updateActiveOnScroll);
+  }, [showToc, tocItems, activeMode, activeLine, renderedHtml]);
 
   // Cleanup timeouts on unmount
   useEffect(() => {
@@ -697,6 +789,8 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       {showTtsPlayer && (
         <TtsPlayerPanel
           file={file}
+          previewRef={previewRef}
+          renderedHtml={renderedHtml}
           onClose={() => {
             setShowTtsPlayer(false);
             clearDomSectionHighlight(previewRef.current);
@@ -713,23 +807,71 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         {showToc && tocItems.length > 0 && (
           <aside className="outline-toc-sidebar">
             <div className="outline-toc-header">
-              <Layers size={13} style={{ color: 'var(--primary)' }} />
-              <span>Outline Index</span>
+              <Layers size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+              <span>Outline</span>
               <span className="outline-count">{tocItems.length}</span>
+              <button
+                type="button"
+                className="outline-close-btn"
+                onClick={() => setShowToc(false)}
+                title="Close Outline"
+                aria-label="Close Outline"
+              >
+                <X size={13} />
+              </button>
             </div>
 
+            {tocItems.length > 5 && (
+              <div className="outline-filter-wrap">
+                <Search size={12} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />
+                <input
+                  type="text"
+                  className="outline-filter-input"
+                  placeholder="Filter headings..."
+                  value={tocFilter}
+                  onChange={(e) => setTocFilter(e.target.value)}
+                />
+                {tocFilter && (
+                  <button
+                    type="button"
+                    className="outline-close-btn"
+                    onClick={() => setTocFilter('')}
+                    aria-label="Clear filter"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            )}
+
             <nav className="outline-toc-nav">
-              {tocItems.map((item, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => scrollToHeading(item.id, item.text)}
-                  className={`toc-node toc-level-${item.level}`}
-                  title={item.text}
-                >
-                  <span className="toc-dot" />
-                  <span className="toc-label">{item.text}</span>
-                </button>
-              ))}
+              {(() => {
+                const q = tocFilter.trim().toLowerCase();
+                const filtered = tocItems
+                  .map((item, idx) => ({ item, idx }))
+                  .filter(({ item }) => !q || item.text.toLowerCase().includes(q));
+
+                if (filtered.length === 0) {
+                  return (
+                    <div style={{ padding: '16px 10px', fontSize: '0.75rem', color: 'var(--text-dim)', textAlign: 'center' }}>
+                      No matching headings
+                    </div>
+                  );
+                }
+
+                return filtered.map(({ item, idx }) => (
+                  <button
+                    key={`${item.id}-${idx}`}
+                    type="button"
+                    onClick={() => scrollToHeading(item.id, item.text, item.line, idx)}
+                    className={`toc-node toc-level-${item.level} ${activeTocIndex === idx ? 'active' : ''}`}
+                    title={item.text}
+                  >
+                    <span className="toc-indicator" />
+                    <span className="toc-label">{item.text}</span>
+                  </button>
+                ));
+              })()}
             </nav>
           </aside>
         )}
@@ -791,7 +933,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
             <div 
               className="preview-paper"
               style={{ 
-                maxWidth: '880px', 
+                maxWidth: `${Math.round((880 * Math.max(17, fontSize)) / 16)}px`, 
                 fontSize: `${fontSize}px` 
               }}
             >

@@ -511,21 +511,41 @@ export function extractTableOfContents(markdownText: string): TableOfContentsIte
 
   const lines = markdownText.split('\n');
   const toc: TableOfContentsItem[] = [];
+  let inFence = false;
+  let fenceChar = '';
 
-  lines.forEach((line) => {
-    const match = line.match(/^(#{1,6})\s+(.+)$/);
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+      } else if (ch === fenceChar) {
+        inFence = false;
+        fenceChar = '';
+      }
+      return;
+    }
+    if (inFence) return;
+
+    const match = rawLine.match(/^(#{1,6})\s+(.+?)\s*#*$/);
     if (match) {
       const level = match[1].length;
       const rawTitle = match[2].trim();
       const cleanLineText = rawTitle
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/<[^>]+>/g, '')
         .replace(/\$\$[\s\S]*?\$\$/g, '')
         .replace(/\$([^\$\n]+)\$/g, '')
         .replace(/[*_~`=]/g, '')
         .trim();
 
+      if (!cleanLineText) return;
       const slug = cleanLineText.toLowerCase().replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '');
       const id = `heading-${slug}`;
-      toc.push({ id, text: cleanLineText, level });
+      toc.push({ id, text: cleanLineText, level, line: idx + 1 });
     }
   });
 

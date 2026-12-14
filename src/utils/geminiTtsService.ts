@@ -170,11 +170,158 @@ export interface ParagraphInfo {
   sentences?: SentenceSegment[];
 }
 
+function stripLeadingSubtopicNumber(rawText: string): string {
+  if (!rawText) return '';
+  // Strip optional leading bullet/emoji symbols and any section/subtopic numbers like "1.", "1.2", "1.2.3:", "1)", "(2)", "1 -"
+  const stripped = rawText
+    .replace(/^\s*(?:[\p{So}\p{Sk}•▪▫▸▹◦‣⁃\-–—*]+\s*)?(?:(?:\(\d+(?:\.\d+)*\)|\d+(?:\.\d+)*)(?:\s*[-–—:.)]+|\s+))+/u, '')
+    .trim();
+  return stripped.length > 0 ? stripped : rawText.trim();
+}
+
+export function normalizeTextForSpeech(rawText: string, stripLeadingNumbering: boolean = false): string {
+  if (!rawText) return '';
+  const text = stripLeadingNumbering ? stripLeadingSubtopicNumber(rawText) : rawText;
+  return text
+    .replace(/\$([0-9]+(?:\.[0-9]{1,2})?)/g, '$1 dollars')
+    .replace(/\$/g, ' dollars ')
+    .replace(/([0-9]+(?:\.[0-9]+)?)\s*%/g, '$1 percent')
+    .replace(/%/g, ' percent ')
+    .replace(/\be\.g\.,?\s*/gi, 'for example, ')
+    .replace(/\bi\.e\.,?\s*/gi, 'that is, ')
+    .replace(/\bvs\.\s*/gi, 'versus ')
+    .replace(/\bvs\b/gi, 'versus')
+    .replace(/\betc\.\s*/gi, 'et cetera. ')
+    .replace(/\betc\b/gi, 'et cetera')
+    .replace(/\bw\/o\b/gi, 'without ')
+    .replace(/\bw\/\b/gi, 'with ')
+    .replace(/\bapprox\.\s*/gi, 'approximately ')
+    .replace(/\bapprox\b/gi, 'approximately')
+    .replace(/&/g, ' and ')
+    .replace(/@/g, ' at ')
+    .replace(/#(\d+)/g, 'number $1')
+    .replace(/#/g, ' number ')
+    .replace(/=/g, ' equals ')
+    .replace(/\+/g, ' plus ')
+    .replace(/\//g, ' or ')
+    .replace(/([.,;:!?])(?=[^\s\d.,;:!?])/g, '$1 ')
+    .replace(/\.\s*\./g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractParagraphsFromDom(containerEl: HTMLElement | null): {
+  paragraphs: ParagraphInfo[];
+  elements: HTMLElement[];
+} {
+  if (!containerEl) return { paragraphs: [], elements: [] };
+
+  const candidates = Array.from(
+    containerEl.querySelectorAll<HTMLElement>(
+      'h1, h2, h3, h4, h5, h6, p, li, .study-callout-title, tr'
+    )
+  );
+
+  // Keep only leaf-level readable blocks (avoid double-reading a <li> that contains <p>, or blocks inside code/mermaid/math)
+  const validElements = candidates.filter((el) => {
+    if (el.closest('pre, .mermaid-diagram-card, .katex, .study-progress-card, .tts-section-badge')) {
+      return false;
+    }
+    const hasInnerBlock = Array.from(el.children).some((child) => {
+      const tag = child.tagName.toLowerCase();
+      return tag === 'p' || tag === 'li' || /^h[1-6]$/.test(tag);
+    });
+    if (hasInnerBlock) return false;
+    return true;
+  });
+
+  const paragraphs: ParagraphInfo[] = [];
+  const elements: HTMLElement[] = [];
+  let indexSectionLevel: number | null = null;
+
+  validElements.forEach((el) => {
+    const tag = el.tagName.toLowerCase();
+    const headingMatch = tag.match(/^h([1-6])$/);
+    const headingLevel = headingMatch ? parseInt(headingMatch[1], 10) : (el.classList.contains('study-callout-title') ? 6 : 0);
+    const isHeading = headingLevel > 0;
+
+    // Clone to strip any KaTeX / badge / copy-button artifacts from spoken text
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('.katex, .tts-section-badge, button, svg, pre').forEach((n) => n.remove());
+    const rawVisible = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!rawVisible) return;
+
+    // Skip "Table of Contents" / "Index" headings and everything inside that section until next equal/higher heading
+    if (isHeading) {
+      const cleanHeadingTitle = stripLeadingSubtopicNumber(rawVisible)
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const wordCount = cleanHeadingTitle.split(' ').filter(Boolean).length;
+      const isIndexHeading =
+        /^(table of contents|contents|index|toc|outline|syllabus|topic index|quick index)$/i.test(cleanHeadingTitle) ||
+        (wordCount <= 4 && /\b(table of contents|index)\b/i.test(cleanHeadingTitle));
+
+      if (isIndexHeading) {
+        indexSectionLevel = headingLevel;
+        return;
+      }
+      if (indexSectionLevel !== null) {
+        if (headingLevel <= indexSectionLevel) {
+          indexSectionLevel = null;
+        } else {
+          // Subheading inside the Index section
+          return;
+        }
+      }
+    } else if (indexSectionLevel !== null) {
+      // Skip all paragraphs, list items, and table rows inside the Index / TOC section
+      return;
+    }
+
+    // Also skip standalone internal TOC anchor-only items (e.g. "[1. Intro](#intro)") outside explicit Index headings
+    const anchors = el.querySelectorAll('a[href^="#"]');
+    if (!isHeading && anchors.length > 0) {
+      const anchorText = Array.from(anchors).map(a => (a.textContent || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
+      const nonNumberVisible = stripLeadingSubtopicNumber(rawVisible);
+      if (anchorText && (nonNumberVisible === anchorText || rawVisible === anchorText)) {
+        return;
+      }
+    }
+
+    const clean = normalizeTextForSpeech(rawVisible, isHeading || tag === 'li');
+    if (!clean) return;
+
+    const idx = paragraphs.length;
+    el.setAttribute('data-tts-idx', String(idx));
+    elements.push(el);
+    paragraphs.push({
+      index: idx,
+      rawText: rawVisible,
+      cleanText: clean,
+      rawMatchText: rawVisible,
+      charStart: 0,
+      charEnd: rawVisible.length,
+      sentences: splitIntoSentencesWithOffsets(clean),
+    });
+  });
+
+  return { paragraphs, elements };
+}
+
 export function extractParagraphs(markdown: string): ParagraphInfo[] {
   if (!markdown) return [];
 
-  // 1. Split raw markdown into major blocks by double newlines or heading starts
-  const majorBlocks = markdown.split(/(?=\n#{1,6}\s)|\n\s*\n/);
+  // Pre-strip multi-line code fences, display math, and HTML comments so blank lines inside them never leak into speech
+  const strippedSource = markdown
+    .replace(/```[\s\S]*?```/g, '\n')
+    .replace(/~~~[\s\S]*?~~~/g, '\n')
+    .replace(/\$\$[\s\S]*?\$\$/g, '\n')
+    .replace(/\\\[[\s\S]*?\\\]/g, '\n')
+    .replace(/<!--[\s\S]*?-->/g, '\n');
+
+  // 1. Split clean markdown into major blocks by double newlines or heading starts
+  const majorBlocks = strippedSource.split(/(?=\n#{1,6}\s)|\n\s*\n/);
   const rawParagraphs: string[] = [];
 
   // 2. Sub-split list blocks into individual list item lines for 1-to-1 matching with <li> DOM elements
@@ -236,6 +383,7 @@ export interface TtsOptions {
   speed?: number; // 0.5 to 3.0
   pitch?: number; // 0.5 to 1.5
   volume?: number; // 0.0 to 1.0 (0% to 100%)
+  startSentenceIndex?: number;
   onEnd?: () => void;
   onError?: (err: any) => void;
   onBoundary?: (charIndex: number, charLength: number, word: string) => void;
@@ -311,15 +459,16 @@ export function speakCleanText(
 
   if (!cleanText || cleanText.trim().length === 0) return null;
 
+  const wasBusy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
   window.speechSynthesis.cancel();
 
   const seqId = ++currentSequenceId;
   const sentences = splitIntoSentencesWithOffsets(cleanText);
   if (sentences.length === 0) return null;
 
-  let currentSentenceIndex = 0;
+  let currentSentenceIndex = Math.max(0, Math.min(sentences.length - 1, options?.startSentenceIndex ?? 0));
 
-  function playNextSentence(): SpeechSynthesisUtterance | null {
+  function playNextSentence(delayMs: number = 15): SpeechSynthesisUtterance | null {
     if (seqId !== currentSequenceId) return null;
 
     if (currentSentenceIndex >= sentences.length) {
@@ -354,9 +503,9 @@ export function speakCleanText(
       if (currentSentenceIndex < sentences.length) {
         setTimeout(() => {
           if (seqId === currentSequenceId) {
-            playNextSentence();
+            playNextSentence(10);
           }
-        }, 10);
+        }, 15);
       } else {
         activeUtterance = null;
         if (options?.onEnd) options.onEnd();
@@ -366,7 +515,7 @@ export function speakCleanText(
     utterance.onerror = (err) => {
       if (seqId !== currentSequenceId) return;
       activeUtterance = null;
-      if (err.error !== 'interrupted' && options?.onError) {
+      if (err.error !== 'interrupted' && err.error !== 'canceled' && options?.onError) {
         options.onError(err);
       }
     };
@@ -396,12 +545,12 @@ export function speakCleanText(
       if (seqId === currentSequenceId) {
         window.speechSynthesis.speak(utterance);
       }
-    }, 10);
+    }, delayMs);
 
     return utterance;
   }
 
-  return playNextSentence();
+  return playNextSentence(wasBusy ? 55 : 15);
 }
 
 export function speakWithLocalSystemTts(

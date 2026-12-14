@@ -238,7 +238,9 @@ export function App() {
             try {
               const parentDir = primaryLaunch.fullPath.replace(/[\\/][^\\/]+$/, '');
               if (parentDir) {
-                const scanned = await window.electronAPI.scanDirectory(parentDir);
+                const scanned = isTauriRuntime()
+                  ? await invoke<any>('scan_directory', { dirPath: parentDir, persist: false })
+                  : await window.electronAPI.scanDirectory(parentDir);
                 const dirItems: FileItem[] = Array.isArray(scanned) ? scanned : (scanned?.files || []);
                 const flat = flattenAllMediaFiles(dirItems);
                 importedMediaFiles = flat.filter((item) => {

@@ -27,7 +27,16 @@ import {
   Clock,
   ZoomIn,
   ZoomOut,
-  Tag
+  Tag,
+  ArrowLeft,
+  BookOpen,
+  ChevronRight,
+  File,
+  FileCode,
+  Image as ImageIcon,
+  Music,
+  Presentation,
+  Video
 } from 'lucide-react';
 import type { FileItem, MainDirectory } from '../types';
 
@@ -180,6 +189,260 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const [isPhysicsRunning, setIsPhysicsRunning] = useState(savedSettings.isPhysicsRunning);
   const [fadeUnconnected, setFadeUnconnected] = useState(savedSettings.fadeUnconnected);
   const [copiedPath, setCopiedPath] = useState(false);
+  const [folderBreadcrumb, setFolderBreadcrumb] = useState<FileItem[]>([]);
+  const [graphFolderBreadcrumb, setGraphFolderBreadcrumb] = useState<FileItem[]>([]);
+
+  const activeBrowseFolder = folderBreadcrumb.length > 0 ? folderBreadcrumb[folderBreadcrumb.length - 1] : null;
+  const activeGraphBrowseFolder = graphFolderBreadcrumb.length > 0 ? graphFolderBreadcrumb[graphFolderBreadcrumb.length - 1] : null;
+
+  const openGraphNode = useCallback((node: GraphNode) => {
+    if (node.id === 'root-nucleus') {
+      const rootFolder: FileItem = {
+        id: 'root-nucleus',
+        name: mainDir.name || 'Main Vault',
+        path: '',
+        type: 'folder',
+        extension: '',
+        children: mainDir.files || [],
+      };
+      setGraphFolderBreadcrumb([rootFolder]);
+      return;
+    }
+    if (node.type === 'folder' && node.item) {
+      setGraphFolderBreadcrumb([node.item]);
+      return;
+    }
+    if (node.item) {
+      handleOpen(node.item);
+    }
+  }, [handleOpen, mainDir.files, mainDir.name]);
+
+  const renderLargeExplorerIcon = useCallback((item: FileItem) => {
+    const ext = (item.extension || item.name.split('.').pop() || '').toLowerCase();
+    if (item.type === 'folder') {
+      return { icon: <Folder size={38} strokeWidth={1.6} />, color: 'var(--accent-amber)', bg: 'color-mix(in srgb, var(--accent-amber) 14%, transparent)' };
+    }
+    if (item.type === 'md' || ext === 'md' || ext === 'markdown' || ext === 'txt') {
+      return { icon: <FileText size={36} strokeWidth={1.6} />, color: '#818cf8', bg: 'rgba(129, 140, 248, 0.14)' };
+    }
+    if (item.type === 'pdf' || ext === 'pdf') {
+      return { icon: <BookOpen size={36} strokeWidth={1.6} />, color: '#fb7185', bg: 'rgba(251, 113, 133, 0.14)' };
+    }
+    if (item.type === 'docx' || ext === 'docx' || ext === 'doc') {
+      return { icon: <FileText size={36} strokeWidth={1.6} />, color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)' };
+    }
+    if (item.type === 'pptx' || ext === 'pptx' || ext === 'ppt' || ext === 'ppsx' || ext === 'odp') {
+      return { icon: <Presentation size={36} strokeWidth={1.6} />, color: '#f97316', bg: 'rgba(249, 115, 22, 0.14)' };
+    }
+    if (item.type === 'csv' || item.type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes(ext)) {
+      return { icon: <FileSpreadsheet size={36} strokeWidth={1.6} />, color: '#22c55e', bg: 'rgba(34, 197, 94, 0.14)' };
+    }
+    if (item.type === 'ipynb' || ext === 'ipynb') {
+      return { icon: <FileCode size={36} strokeWidth={1.6} />, color: '#f97316', bg: 'rgba(249, 115, 22, 0.14)' };
+    }
+    if (item.type === 'code' || ['js', 'ts', 'tsx', 'jsx', 'py', 'rs', 'go', 'java', 'cpp', 'c', 'html', 'css', 'json', 'sql', 'sh', 'ps1'].includes(ext)) {
+      return { icon: <Code size={36} strokeWidth={1.6} />, color: '#4ade80', bg: 'rgba(74, 222, 128, 0.14)' };
+    }
+    if (item.type === 'image' || ['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) {
+      return { icon: <ImageIcon size={36} strokeWidth={1.6} />, color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.14)' };
+    }
+    if (item.type === 'video' || item.type === 'yt' || ['mp4', 'webm', 'mkv', 'mov', 'avi', 'yt', 'ytvd', 'ytpy'].includes(ext)) {
+      return { icon: <Video size={36} strokeWidth={1.6} />, color: item.type === 'yt' ? '#ef4444' : '#c084fc', bg: item.type === 'yt' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(192, 132, 252, 0.14)' };
+    }
+    if (item.type === 'audio' || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba'].includes(ext)) {
+      return { icon: <Music size={36} strokeWidth={1.6} />, color: '#ec4899', bg: 'rgba(236, 72, 153, 0.14)' };
+    }
+    return { icon: <File size={36} strokeWidth={1.6} />, color: 'var(--text-muted)', bg: 'var(--bg-surface)' };
+  }, []);
+
+  const renderLargeIconFolderView = useCallback((
+    activeFolder: FileItem,
+    trail: FileItem[],
+    setTrail: React.Dispatch<React.SetStateAction<FileItem[]>>,
+    rootLabel: string,
+    onClose?: () => void
+  ) => {
+    const children = [...(activeFolder.children || [])]
+      .filter(item => !(hideDotFolders && item.type === 'folder' && item.name.startsWith('.')))
+      .sort((a, b) => {
+        if (a.type === 'folder' && b.type !== 'folder') return -1;
+        if (a.type !== 'folder' && b.type === 'folder') return 1;
+        return a.name.localeCompare(b.name);
+      });
+
+    return (
+      <>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, borderBottom: '1px solid var(--border-color)', paddingBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (onClose && trail.length <= 1) onClose();
+                else setTrail(prev => prev.slice(0, -1));
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '5px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-main)',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <ArrowLeft size={13} /> Back
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', fontSize: '0.78rem' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onClose) onClose();
+                  else setTrail([]);
+                }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontWeight: 600, padding: '2px 4px' }}
+              >
+                {rootLabel}
+              </button>
+              {trail.map((crumb, idx) => (
+                <React.Fragment key={crumb.id}>
+                  <ChevronRight size={13} style={{ color: 'var(--text-dim)' }} />
+                  <button
+                    type="button"
+                    onClick={() => setTrail(prev => prev.slice(0, idx + 1))}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: idx === trail.length - 1 ? 'var(--text-main)' : 'var(--text-muted)',
+                      fontWeight: idx === trail.length - 1 ? 700 : 600,
+                      cursor: 'pointer',
+                      padding: '2px 4px'
+                    }}
+                  >
+                    {crumb.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+              {children.length} items
+            </span>
+            <button
+              type="button"
+              onClick={() => onCreateNewNote(activeFolder.path)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '5px 10px',
+                borderRadius: 8,
+                background: 'var(--primary-light)',
+                border: '1px solid var(--border-highlight)',
+                color: 'var(--primary)',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              <FilePlus size={13} /> New Note Here
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={onClose}
+                title="Close Folder View"
+                style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border-color)' }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {children.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-dim)', fontSize: '0.84rem' }}>
+            This folder is empty.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))', gap: 12 }}>
+            {children.map((item) => {
+              const visual = renderLargeExplorerIcon(item);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.type === 'folder') {
+                      setTrail(prev => [...prev, item]);
+                    } else {
+                      handleOpen(item);
+                    }
+                  }}
+                  title={item.name}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    gap: 10,
+                    padding: '16px 10px 12px',
+                    borderRadius: 12,
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-color)',
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                    transition: 'border-color 0.15s ease, transform 0.15s ease'
+                  }}
+                >
+                  <div style={{
+                    width: 64,
+                    height: 64,
+                    borderRadius: 14,
+                    background: visual.bg,
+                    color: visual.color,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}>
+                    {visual.icon}
+                  </div>
+                  <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      color: 'var(--text-main)',
+                      lineHeight: 1.3,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      wordBreak: 'break-word'
+                    }}>
+                      {item.name}
+                    </span>
+                    <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                      {item.type === 'folder'
+                        ? `${item.children?.length || 0} items`
+                        : formatBytes(item.size || 0)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  }, [handleOpen, hideDotFolders, onCreateNewNote, renderLargeExplorerIcon]);
 
   // Obsidian Physics Controls
   const [nodeSizeMultiplier, setNodeSizeMultiplier] = useState(savedSettings.nodeSizeMultiplier);
@@ -1150,8 +1413,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       return Math.sqrt(dx * dx + dy * dy) <= (n.radius * nodeSizeMultiplier + 8);
     });
 
-    if (target && target.item) {
-      handleOpen(target.item);
+    if (target) {
+      openGraphNode(target);
     }
   };
 
@@ -1678,9 +1941,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     <span>Focus</span>
                   </button>
 
-                  {activeFocus.item && (
+                  {(activeFocus.item || activeFocus.id === 'root-nucleus') && (
                     <button
-                      onClick={() => handleOpen(activeFocus.item!)}
+                      onClick={() => openGraphNode(activeFocus)}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -1787,16 +2050,61 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <RotateCcw size={13} />
               </button>
             </div>
+
+            {/* ────────────────── GRAPH FOLDER LARGE-ICON EXPLORER OVERLAY ────────────────── */}
+            {activeGraphBrowseFolder && (
+              <div
+                onClick={() => setGraphFolderBreadcrumb([])}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: 'rgba(0, 0, 0, 0.55)',
+                  backdropFilter: 'blur(6px)',
+                  WebkitBackdropFilter: 'blur(6px)',
+                  zIndex: 60,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 28
+                }}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    maxWidth: 920,
+                    maxHeight: '82vh',
+                    overflowY: 'auto',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 16,
+                    padding: 20,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 14,
+                    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)'
+                  }}
+                >
+                  {renderLargeIconFolderView(
+                    activeGraphBrowseFolder,
+                    graphFolderBreadcrumb,
+                    setGraphFolderBreadcrumb,
+                    '2D Graph',
+                    () => setGraphFolderBreadcrumb([])
+                  )}
+                </div>
+              </div>
+            )}
           </>
         ) : (
-          /* ───────────── EXECUTIVE SUMMARY & ANALYTICS GRAPH CHANGER ───────────── */
-          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: '74px 28px 32px', display: 'flex', flexDirection: 'column', gap: 22, background: '#0c0e14' }}>
-            <div style={{ maxWidth: 1400, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
+          /* ───────────── EXECUTIVE SUMMARY & ANALYTICS WORKSPACE ───────────── */
+          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: '74px 28px 36px', display: 'flex', flexDirection: 'column', gap: 20, background: 'var(--bg-main)', color: 'var(--text-main)' }}>
+            <div style={{ maxWidth: 1360, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
 
               {/* Executive Vault Header Banner */}
               <div style={{
-                background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.72))',
-                border: '1px solid rgba(148, 163, 184, 0.16)',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-color)',
                 borderRadius: 14,
                 padding: '20px 24px',
                 display: 'flex',
@@ -1805,32 +2113,42 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 flexWrap: 'wrap',
                 gap: 16
               }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1.1, color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', padding: '3px 8px', borderRadius: 999 }}>
-                      Vault Overview
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.08em',
+                      color: 'var(--primary)',
+                      background: 'var(--primary-light)',
+                      padding: '3px 9px',
+                      borderRadius: 999
+                    }}>
+                      Vault Summary
                     </span>
-                    <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {analytics.totalFiles} files · {analytics.totalFolders} folders · {formatBytes(analytics.totalBytes)}
                     </span>
                   </div>
-                  <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#f8fafc', letterSpacing: '-0.02em' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
                     {mainDir.name || 'noDir Workspace'}
                   </h2>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <button
+                    type="button"
                     onClick={() => onCreateNewNote()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 7,
                       padding: '8px 14px',
-                      borderRadius: 8,
-                      border: '1px solid color-mix(in srgb, var(--text-main) 18%, transparent)',
-                      background: 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))',
-                      color: 'var(--text-main)',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-highlight)',
+                      background: 'var(--primary-light)',
+                      color: 'var(--primary)',
                       fontSize: '0.8rem',
                       fontWeight: 700,
                       cursor: 'pointer'
@@ -1839,16 +2157,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     <FilePlus size={15} /> New Note
                   </button>
                   <button
+                    type="button"
                     onClick={() => onCreateFolder()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 7,
                       padding: '8px 14px',
-                      borderRadius: 8,
-                      border: '1px solid rgba(148, 163, 184, 0.25)',
-                      background: 'rgba(15, 23, 42, 0.8)',
-                      color: '#e2e8f0',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-color)',
+                      background: 'var(--bg-surface-elevated)',
+                      color: 'var(--text-main)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer'
@@ -1856,471 +2175,422 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                   >
                     <FolderPlus size={15} /> New Folder
                   </button>
-                  {_onSelectMainDirectory && (
-                    <button
-                      onClick={_onSelectMainDirectory}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 7,
-                        padding: '8px 14px',
-                        borderRadius: 8,
-                        border: '1px solid rgba(148, 163, 184, 0.2)',
-                        background: 'transparent',
-                        color: '#94a3b8',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <ExternalLink size={14} /> Switch Vault
-                    </button>
-                  )}
                 </div>
               </div>
 
               {/* Top KPI Metric Strip */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 12 }}>
                 {[
-                  { label: 'Markdown Notes', value: analytics.mdCount, sub: `${analytics.totalFiles ? Math.round((analytics.mdCount / analytics.totalFiles) * 100) : 0}% of vault`, color: '#818cf8', bg: 'rgba(129, 140, 248, 0.14)', icon: <FileText size={20} /> },
-                  { label: 'PDFs & Office', value: analytics.pdfCount + analytics.officeCount, sub: `${analytics.pdfCount} PDF · ${analytics.officeCount} Office`, color: '#fb923c', bg: 'rgba(251, 146, 60, 0.14)', icon: <FileSpreadsheet size={20} /> },
-                  { label: 'Code & Notebooks', value: analytics.codeCount, sub: `${formatBytes(analytics.codeBytes)} total`, color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)', icon: <Code size={20} /> },
-                  { label: 'Media & Video', value: analytics.mediaCount, sub: `${analytics.imageCount} images`, color: '#ec4899', bg: 'rgba(236, 72, 153, 0.14)', icon: <Layers size={20} /> },
-                  { label: 'Total Storage', value: formatBytes(analytics.totalBytes), sub: `${analytics.totalFolders} folders`, color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', icon: <HardDrive size={20} /> }
+                  { label: 'Markdown Notes', value: analytics.mdCount, sub: `${analytics.totalFiles ? Math.round((analytics.mdCount / analytics.totalFiles) * 100) : 0}% of vault`, color: 'var(--primary)', bg: 'var(--primary-light)', icon: <FileText size={19} />, targetTab: 'fileTypes' as const },
+                  { label: 'PDFs & Office', value: analytics.pdfCount + analytics.officeCount, sub: `${analytics.pdfCount} PDF · ${analytics.officeCount} Office`, color: 'var(--accent-amber)', bg: 'color-mix(in srgb, var(--accent-amber) 14%, transparent)', icon: <FileSpreadsheet size={19} />, targetTab: 'fileTypes' as const },
+                  { label: 'Code & Notebooks', value: analytics.codeCount, sub: `${formatBytes(analytics.codeBytes)} total`, color: 'var(--accent-emerald)', bg: 'color-mix(in srgb, var(--accent-emerald) 14%, transparent)', icon: <Code size={19} />, targetTab: 'fileTypes' as const },
+                  { label: 'Media & Video', value: analytics.mediaCount, sub: `${analytics.imageCount} images`, color: 'var(--accent-rose)', bg: 'color-mix(in srgb, var(--accent-rose) 14%, transparent)', icon: <Layers size={19} />, targetTab: 'fileTypes' as const },
+                  { label: 'Total Storage', value: formatBytes(analytics.totalBytes), sub: `${analytics.totalFolders} folders`, color: 'var(--accent-cyan)', bg: 'color-mix(in srgb, var(--accent-cyan) 14%, transparent)', icon: <HardDrive size={19} />, targetTab: 'storage' as const }
                 ].map((kpi) => (
-                  <div key={kpi.label} style={{
-                    background: '#0f172a',
-                    border: '1px solid rgba(255, 255, 255, 0.09)',
-                    borderRadius: 12,
-                    padding: '16px 18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 14
-                  }}>
-                    <div style={{ background: kpi.bg, padding: 11, borderRadius: 10, color: kpi.color, flexShrink: 0 }}>
+                  <button
+                    key={kpi.label}
+                    type="button"
+                    onClick={() => setSummaryChartType(kpi.targetTab)}
+                    style={{
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 12,
+                      padding: '15px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 13,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'border-color 0.15s ease, transform 0.15s ease'
+                    }}
+                  >
+                    <div style={{ background: kpi.bg, padding: 10, borderRadius: 10, color: kpi.color, flexShrink: 0, display: 'flex' }}>
                       {kpi.icon}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.5 }}>{kpi.label}</div>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', lineHeight: 1.2, marginTop: 2 }}>{kpi.value}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>{kpi.sub}</div>
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{kpi.label}</div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2, marginTop: 2 }}>{kpi.value}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 2 }}>{kpi.sub}</div>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
 
-            {/* ────────────────── INTERACTIVE SUMMARY GRAPH CHANGER MODULE ────────────────── */}
-            <div style={{ background: '#0f172a', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column', gap: 20 }}>
-              
-              {/* Graph Switcher Header Selector */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: 16 }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <BarChart3 size={18} style={{ color: '#38bdf8' }} />
-                    <span>Summary Analytics Graph</span>
-                  </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: '#94a3b8' }}>Select graph mode to visualize vault distribution and connectivity metrics</p>
-                </div>
-
-                {/* Graph Type Changer Buttons */}
-                <div style={{ display: 'flex', background: 'var(--bg-surface)', padding: 3, borderRadius: 10, border: '1px solid var(--border-color)', gap: 2 }}>
-                  <button
-                    onClick={() => setSummaryChartType('fileTypes')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                      background: summaryChartType === 'fileTypes' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
-                      border: 'none',
-                      boxShadow: summaryChartType === 'fileTypes' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
-                      color: summaryChartType === 'fileTypes' ? 'var(--text-main)' : 'var(--text-muted)',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <PieChart size={13} />
-                    <span>File Types</span>
-                  </button>
-
-                  <button
-                    onClick={() => setSummaryChartType('hubNotes')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                      background: summaryChartType === 'hubNotes' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
-                      border: 'none',
-                      boxShadow: summaryChartType === 'hubNotes' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
-                      color: summaryChartType === 'hubNotes' ? 'var(--text-main)' : 'var(--text-muted)',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <GitFork size={13} />
-                    <span>Hub Notes</span>
-                  </button>
-
-                  <button
-                    onClick={() => setSummaryChartType('folders')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                      background: summaryChartType === 'folders' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
-                      border: 'none',
-                      boxShadow: summaryChartType === 'folders' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
-                      color: summaryChartType === 'folders' ? 'var(--text-main)' : 'var(--text-muted)',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <Folder size={13} />
-                    <span>Folders</span>
-                  </button>
-
-                  <button
-                    onClick={() => setSummaryChartType('storage')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                      background: summaryChartType === 'storage' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
-                      border: 'none',
-                      boxShadow: summaryChartType === 'storage' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
-                      color: summaryChartType === 'storage' ? 'var(--text-main)' : 'var(--text-muted)',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <HardDrive size={13} />
-                    <span>Storage</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 📊 GRAPH VIEW 1: FILE TYPES PROPORTIONAL STACKED BAR CHART */}
-              {summaryChartType === 'fileTypes' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* Stacked Visual Bar */}
-                  <div style={{ width: '100%', height: 24, borderRadius: 8, background: '#020617', display: 'flex', overflow: 'hidden', padding: 2, gap: 2 }}>
-                    {analytics.totalFiles > 0 ? (
-                      <>
-                        <div style={{ width: `${(analytics.mdCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.md, height: '100%', borderRadius: '6px 0 0 6px' }} title={`Notes: ${analytics.mdCount}`} />
-                        <div style={{ width: `${(analytics.codeCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.code, height: '100%' }} title={`Code: ${analytics.codeCount}`} />
-                        <div style={{ width: `${(analytics.pdfCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.pdf, height: '100%' }} title={`PDFs: ${analytics.pdfCount}`} />
-                        <div style={{ width: `${((analytics.totalFiles - analytics.mdCount - analytics.codeCount - analytics.pdfCount) / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.image, height: '100%', borderRadius: '0 6px 6px 0' }} title="Media/Other" />
-                      </>
-                    ) : (
-                      <div style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', borderRadius: 6 }} />
-                    )}
-                  </div>
-
-                  {/* Percentage Key Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#818cf8', fontWeight: 700 }}>
-                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: OBSIDIAN_COLORS.md }} />
-                        <span>Markdown Notes</span>
-                      </div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#f8fafc', marginTop: 4 }}>
-                        {analytics.mdCount} <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({analytics.totalFiles ? Math.round((analytics.mdCount / analytics.totalFiles) * 100) : 0}%)</span>
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#34d399', fontWeight: 700 }}>
-                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: OBSIDIAN_COLORS.code }} />
-                        <span>Code Files</span>
-                      </div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#f8fafc', marginTop: 4 }}>
-                        {analytics.codeCount} <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({analytics.totalFiles ? Math.round((analytics.codeCount / analytics.totalFiles) * 100) : 0}%)</span>
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#fb923c', fontWeight: 700 }}>
-                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: OBSIDIAN_COLORS.pdf }} />
-                        <span>PDFs & Documents</span>
-                      </div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#f8fafc', marginTop: 4 }}>
-                        {analytics.pdfCount} <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({analytics.totalFiles ? Math.round((analytics.pdfCount / analytics.totalFiles) * 100) : 0}%)</span>
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#f59e0b', fontWeight: 700 }}>
-                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: OBSIDIAN_COLORS.folder }} />
-                        <span>Folders</span>
-                      </div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#f8fafc', marginTop: 4 }}>
-                        {analytics.totalFolders}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 🔗 GRAPH VIEW 2: KNOWLEDGE HUB NOTES RANKED BAR CHART */}
-              {summaryChartType === 'hubNotes' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {topConnectedHubNotes.length === 0 ? (
-                    <div style={{ textAlign: 'center', color: '#64748b', padding: '24px' }}>
-                      No wiki-links or backlink connections detected in vault notes yet. Use <code>[[Note Title]]</code> in Markdown notes to build knowledge connections!
-                    </div>
-                  ) : (
-                    topConnectedHubNotes.map((node, idx) => {
-                      const maxConn = topConnectedHubNotes[0]?.connectionsCount || 1;
-                      const percent = (node.connectionsCount / maxConn) * 100;
-
-                      return (
-                        <div key={node.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#020617', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: idx === 0 ? '#fbbf24' : idx === 1 ? '#cbd5e1' : '#b45309', width: 24 }}>
-                            #{idx + 1}
-                          </span>
-                          <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 700, color: '#f1f5f9', marginBottom: 4 }}>
-                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
-                              <span style={{ color: '#00f0ff', fontSize: '0.74rem' }}>{node.connectionsCount} connections</span>
-                            </div>
-                            <div style={{ width: '100%', height: 6, background: 'rgba(255, 255, 255, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
-                              <div style={{ width: `${percent}%`, height: '100%', background: 'linear-gradient(90deg, #3b82f6, #00f0ff)', borderRadius: 3 }} />
-                            </div>
-                          </div>
-                          {node.item && (
-                            <button
-                              onClick={() => handleOpen(node.item!)}
-                              style={{ background: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#cbd5e1', padding: '5px 10px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
-                            >
-                              Open Note
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* 📁 GRAPH VIEW 3: SUBFOLDER ITEM DENSITY BAR CHART */}
-              {summaryChartType === 'folders' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {folderDensities.length === 0 ? (
-                    <div style={{ textAlign: 'center', color: '#64748b', padding: '24px' }}>No subfolders created in vault.</div>
-                  ) : (
-                    folderDensities.slice(0, 6).map(folder => {
-                      const maxItems = folderDensities[0]?.count || 1;
-                      const percent = (folder.count / maxItems) * 100;
-
-                      return (
-                        <div key={folder.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#020617', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                          <Folder size={16} style={{ color: '#f59e0b', flexShrink: 0 }} />
-                          <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 700, color: '#f1f5f9', marginBottom: 4 }}>
-                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{folder.name}</span>
-                              <span style={{ color: '#f59e0b', fontSize: '0.74rem' }}>{folder.count} items</span>
-                            </div>
-                            <div style={{ width: '100%', height: 6, background: 'rgba(255, 255, 255, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
-                              <div style={{ width: `${percent}%`, height: '100%', background: 'linear-gradient(90deg, #f59e0b, #fbbf24)', borderRadius: 3 }} />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* 💾 GRAPH VIEW 4: VAULT STORAGE FOOTPRINT */}
-              {summaryChartType === 'storage' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 16, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>Total Storage Footprint</div>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#38bdf8' }}>{formatBytes(analytics.totalBytes)}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Across {analytics.totalFiles} files in vault</div>
-                    </div>
-
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 16, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>Average File Size</div>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#34d399' }}>
-                        {formatBytes(analytics.totalFiles ? Math.round(analytics.totalBytes / analytics.totalFiles) : 0)}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Mean size per file</div>
-                    </div>
-
-                    <div style={{ background: '#020617', border: '1px solid rgba(255, 255, 255, 0.08)', padding: 16, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>PDFs & Office Docs</div>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#fb923c' }}>{formatBytes(analytics.pdfBytes + analytics.officeBytes)}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Notes: {formatBytes(analytics.mdBytes)} · Media: {formatBytes(analytics.mediaBytes)}</div>
-                    </div>
-                  </div>
-
-                  {analytics.largestFiles.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' }}>Largest Files</div>
-                      {analytics.largestFiles.map((f) => (
-                        <div
-                          key={f.id}
-                          onClick={() => handleOpen(f)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 12px',
-                            borderRadius: 8,
-                            background: '#020617',
-                            border: '1px solid rgba(255, 255, 255, 0.06)',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                          <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#38bdf8', flexShrink: 0, marginLeft: 12 }}>{formatBytes(f.size || 0)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-            </div>
-
-            {/* Two-Column Workspace: Recent Activity + Favorites & Folders */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20, alignItems: 'start' }}>
-
-              {/* Recent Notes Feed */}
-              <div style={{ background: '#0f172a', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Clock size={17} style={{ color: '#38bdf8' }} />
-                  <span>Recently Modified Files</span>
-                </h3>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {analytics.recentNotes.map(file => (
-                    <div
-                      key={file.id}
-                      onClick={() => handleOpen(file)}
-                      style={{
-                        background: '#020617',
-                        border: '1px solid rgba(255, 255, 255, 0.07)',
-                        borderRadius: 9,
-                        padding: '10px 12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 9, overflow: 'hidden' }}>
-                        <FileText size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
-                        <div style={{ overflow: 'hidden' }}>
-                          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {file.name}
-                          </div>
-                          <div style={{ fontSize: '0.7rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {file.path || file.name}
-                          </div>
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                        <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: 'rgba(129, 140, 248, 0.14)', color: '#a5b4fc', textTransform: 'uppercase' }}>
-                          {file.extension || 'file'}
-                        </span>
-                        <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                          {new Date(file.lastModified || Date.now()).toLocaleDateString()}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Right Column: Starred Favorites + Vault Folders */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                <div style={{ background: '#0f172a', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Star size={17} style={{ color: '#fbbf24' }} />
-                    <span>Starred Quick Access</span>
-                  </h3>
-                  {analytics.favoriteFiles.length === 0 ? (
-                    <div style={{ fontSize: '0.78rem', color: '#64748b', padding: '12px 4px' }}>
-                      Star any note or document in the sidebar to pin it here for instant access.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {analytics.favoriteFiles.map((f) => (
-                        <div
-                          key={f.id}
-                          onClick={() => handleOpen(f)}
-                          style={{
-                            background: '#020617',
-                            border: '1px solid rgba(251, 191, 36, 0.16)',
-                            borderRadius: 9,
-                            padding: '9px 12px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                          <Star size={13} color="#fbbf24" fill="#fbbf24" />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {analytics.allFolders.length > 0 && (
-                  <div style={{ background: '#0f172a', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <Folder size={17} style={{ color: '#f59e0b' }} />
-                      <span>Vault Folders ({analytics.allFolders.length})</span>
+              {/* ────────────────── INTERACTIVE SUMMARY GRAPH CHANGER MODULE ────────────────── */}
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column', gap: 18 }}>
+                
+                {/* Graph Switcher Header Selector */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid var(--border-color)', paddingBottom: 14 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <BarChart3 size={17} style={{ color: 'var(--primary)' }} />
+                      <span>Summary Analytics</span>
                     </h3>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
-                      {analytics.allFolders.slice(0, 12).map(folder => (
-                        <div
-                          key={folder.id}
+                    <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>Visualize file distribution, wiki-link hubs, folder density, and storage</p>
+                  </div>
+
+                  {/* Graph Type Changer Buttons */}
+                  <div style={{ display: 'flex', background: 'var(--bg-surface-elevated)', padding: 3, borderRadius: 10, border: '1px solid var(--border-color)', gap: 2, flexWrap: 'wrap' }}>
+                    {[
+                      { id: 'fileTypes' as const, label: 'File Types', icon: <PieChart size={13} /> },
+                      { id: 'hubNotes' as const, label: 'Hub Notes', icon: <GitFork size={13} /> },
+                      { id: 'folders' as const, label: 'Folders', icon: <Folder size={13} /> },
+                      { id: 'storage' as const, label: 'Storage', icon: <HardDrive size={13} /> },
+                    ].map((tab) => {
+                      const active = summaryChartType === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setSummaryChartType(tab.id)}
                           style={{
-                            background: '#020617',
-                            border: '1px solid rgba(255, 255, 255, 0.07)',
-                            borderRadius: 8,
-                            padding: '10px 12px',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8
+                            gap: 6,
+                            padding: '6px 12px',
+                            borderRadius: 7,
+                            background: active ? 'var(--bg-surface)' : 'transparent',
+                            border: 'none',
+                            boxShadow: active ? 'inset 0 0 0 1px var(--border-color)' : 'none',
+                            color: active ? 'var(--text-main)' : 'var(--text-muted)',
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
-                            <Folder size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
-                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {folder.name}
-                            </span>
+                          {tab.icon}
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 📊 GRAPH VIEW 1: FILE TYPES PROPORTIONAL STACKED BAR CHART */}
+                {summaryChartType === 'fileTypes' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ width: '100%', height: 22, borderRadius: 8, background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', display: 'flex', overflow: 'hidden', padding: 2, gap: 2 }}>
+                      {analytics.totalFiles > 0 ? (
+                        <>
+                          {analytics.mdCount > 0 && <div style={{ width: `${(analytics.mdCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.md, height: '100%', borderRadius: 4 }} title={`Notes: ${analytics.mdCount}`} />}
+                          {analytics.codeCount > 0 && <div style={{ width: `${(analytics.codeCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.code, height: '100%', borderRadius: 4 }} title={`Code & Notebooks: ${analytics.codeCount}`} />}
+                          {analytics.pdfCount > 0 && <div style={{ width: `${(analytics.pdfCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.pdf, height: '100%', borderRadius: 4 }} title={`PDFs: ${analytics.pdfCount}`} />}
+                          {analytics.officeCount > 0 && <div style={{ width: `${(analytics.officeCount / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.pptx, height: '100%', borderRadius: 4 }} title={`Office & Sheets: ${analytics.officeCount}`} />}
+                          {(analytics.totalFiles - analytics.mdCount - analytics.codeCount - analytics.pdfCount - analytics.officeCount) > 0 && (
+                            <div style={{ width: `${((analytics.totalFiles - analytics.mdCount - analytics.codeCount - analytics.pdfCount - analytics.officeCount) / analytics.totalFiles) * 100}%`, background: OBSIDIAN_COLORS.image, height: '100%', borderRadius: 4 }} title="Media & Other" />
+                          )}
+                        </>
+                      ) : (
+                        <div style={{ width: '100%', background: 'var(--bg-surface-hover)', borderRadius: 6 }} />
+                      )}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                      {[
+                        { label: 'Markdown Notes', count: analytics.mdCount, dot: OBSIDIAN_COLORS.md, showPct: true },
+                        { label: 'Code & Notebooks', count: analytics.codeCount, dot: OBSIDIAN_COLORS.code, showPct: true },
+                        { label: 'PDF Documents', count: analytics.pdfCount, dot: OBSIDIAN_COLORS.pdf, showPct: true },
+                        { label: 'Office & Sheets', count: analytics.officeCount, dot: OBSIDIAN_COLORS.pptx, showPct: true },
+                        { label: 'Folders', count: analytics.totalFolders, dot: OBSIDIAN_COLORS.folder, showPct: false },
+                      ].map((card) => (
+                        <div key={card.label} style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', padding: 12, borderRadius: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                            <div style={{ width: 8, height: 8, borderRadius: '50%', background: card.dot, flexShrink: 0 }} />
+                            <span>{card.label}</span>
                           </div>
-                          <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>
-                            {folder.children?.length || 0}
-                          </span>
+                          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
+                            {card.count}{' '}
+                            {card.showPct && (
+                              <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                                ({analytics.totalFiles ? Math.round((card.count / analytics.totalFiles) * 100) : 0}%)
+                              </span>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
+
+                {/* 🔗 GRAPH VIEW 2: KNOWLEDGE HUB NOTES RANKED BAR CHART */}
+                {summaryChartType === 'hubNotes' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {topConnectedHubNotes.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '24px', fontSize: '0.84rem' }}>
+                        No wiki-links or backlink connections detected in vault notes yet. Use <code>[[Note Title]]</code> in Markdown notes to build knowledge connections.
+                      </div>
+                    ) : (
+                      topConnectedHubNotes.map((node, idx) => {
+                        const maxConn = topConnectedHubNotes[0]?.connectionsCount || 1;
+                        const percent = (node.connectionsCount / maxConn) * 100;
+
+                        return (
+                          <div key={node.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bg-surface-elevated)', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: idx === 0 ? 'var(--accent-amber)' : 'var(--text-muted)', width: 24 }}>
+                              #{idx + 1}
+                            </span>
+                            <div style={{ flex: 1, overflow: 'hidden' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: 5 }}>
+                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
+                                <span style={{ color: 'var(--primary)', fontSize: '0.74rem', flexShrink: 0, marginLeft: 8 }}>{node.connectionsCount} connections</span>
+                              </div>
+                              <div style={{ width: '100%', height: 6, background: 'var(--bg-surface)', borderRadius: 999, overflow: 'hidden' }}>
+                                <div style={{ width: `${percent}%`, height: '100%', background: 'linear-gradient(90deg, var(--primary), var(--accent-cyan))', borderRadius: 999 }} />
+                              </div>
+                            </div>
+                            {node.item && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpen(node.item!)}
+                                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '5px 10px', borderRadius: 7, fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
+                              >
+                                Open
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* 📁 GRAPH VIEW 3: SUBFOLDER ITEM DENSITY BAR CHART */}
+                {summaryChartType === 'folders' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {folderDensities.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '24px', fontSize: '0.84rem' }}>No subfolders created in vault.</div>
+                    ) : (
+                      folderDensities.slice(0, 6).map(folder => {
+                        const maxItems = folderDensities[0]?.count || 1;
+                        const percent = (folder.count / maxItems) * 100;
+
+                        return (
+                          <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => setFolderBreadcrumb([folder])}
+                            style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bg-surface-elevated)', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)', cursor: 'pointer', width: '100%', textAlign: 'left' }}
+                          >
+                            <Folder size={16} style={{ color: 'var(--accent-amber)', flexShrink: 0 }} />
+                            <div style={{ flex: 1, overflow: 'hidden' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: 5 }}>
+                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{folder.name}</span>
+                                <span style={{ color: 'var(--accent-amber)', fontSize: '0.74rem', flexShrink: 0, marginLeft: 8 }}>{folder.count} items</span>
+                              </div>
+                              <div style={{ width: '100%', height: 6, background: 'var(--bg-surface)', borderRadius: 999, overflow: 'hidden' }}>
+                                <div style={{ width: `${percent}%`, height: '100%', background: 'var(--accent-amber)', borderRadius: 999 }} />
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* 💾 GRAPH VIEW 4: VAULT STORAGE FOOTPRINT */}
+                {summaryChartType === 'storage' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                      <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', padding: 15, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Total Storage Footprint</div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>{formatBytes(analytics.totalBytes)}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Across {analytics.totalFiles} files in vault</div>
+                      </div>
+
+                      <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', padding: 15, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Average File Size</div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--accent-emerald)' }}>
+                          {formatBytes(analytics.totalFiles ? Math.round(analytics.totalBytes / analytics.totalFiles) : 0)}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Mean size per file</div>
+                      </div>
+
+                      <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', padding: 15, borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>PDFs & Office Docs</div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--accent-amber)' }}>{formatBytes(analytics.pdfBytes + analytics.officeBytes)}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Notes: {formatBytes(analytics.mdBytes)} · Media: {formatBytes(analytics.mediaBytes)}</div>
+                      </div>
+                    </div>
+
+                    {analytics.largestFiles.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Largest Files</div>
+                        {analytics.largestFiles.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => handleOpen(f)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '9px 12px',
+                              borderRadius: 9,
+                              background: 'var(--bg-surface-elevated)',
+                              border: '1px solid var(--border-color)',
+                              cursor: 'pointer',
+                              width: '100%',
+                              textAlign: 'left'
+                            }}
+                          >
+                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', flexShrink: 0, marginLeft: 12 }}>{formatBytes(f.size || 0)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-            </div>
+              {/* Quick Access Row: Recently Modified & Starred Files */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+                {/* Recently Modified */}
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <Clock size={15} style={{ color: 'var(--primary)' }} />
+                      <span>Recently Modified</span>
+                    </h4>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>{analytics.recentNotes.length} items</span>
+                  </div>
+                  {analytics.recentNotes.length === 0 ? (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', padding: '12px 0' }}>No files in this vault yet.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {analytics.recentNotes.slice(0, 5).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => handleOpen(f)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            padding: '8px 11px',
+                            borderRadius: 8,
+                            background: 'var(--bg-surface-elevated)',
+                            border: '1px solid var(--border-color)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            width: '100%'
+                          }}
+                        >
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {f.name}
+                          </span>
+                          <span style={{ fontSize: '0.71rem', color: 'var(--text-dim)', flexShrink: 0 }}>
+                            {f.lastModified ? new Date(f.lastModified).toLocaleDateString() : formatBytes(f.size || 0)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Starred Files */}
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <Star size={15} style={{ color: 'var(--accent-amber)' }} />
+                      <span>Starred Files</span>
+                    </h4>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>{analytics.favoriteFiles.length} starred</span>
+                  </div>
+                  {analytics.favoriteFiles.length === 0 ? (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', padding: '12px 0' }}>
+                      Right-click any file in the sidebar and choose Star to pin it here for quick access.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {analytics.favoriteFiles.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => handleOpen(f)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            padding: '8px 11px',
+                            borderRadius: 8,
+                            background: 'var(--bg-surface-elevated)',
+                            border: '1px solid var(--border-color)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            width: '100%'
+                          }}
+                        >
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {f.name}
+                          </span>
+                          <span style={{ fontSize: '0.71rem', color: 'var(--accent-amber)', fontWeight: 600, flexShrink: 0 }}>
+                            {formatBytes(f.size || 0)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {(analytics.allFolders.length > 0 || activeBrowseFolder) && (
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {activeBrowseFolder ? (
+                    renderLargeIconFolderView(
+                      activeBrowseFolder,
+                      folderBreadcrumb,
+                      setFolderBreadcrumb,
+                      'Vault Folders'
+                    )
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Folder size={15} style={{ color: 'var(--accent-amber)' }} />
+                          <span>Vault Folders</span>
+                        </h4>
+                        <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Click any folder to browse · {analytics.allFolders.length} folders</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+                        {analytics.allFolders.map(folder => (
+                          <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => setFolderBreadcrumb([folder])}
+                            style={{
+                              background: 'var(--bg-surface-elevated)',
+                              border: '1px solid var(--border-color)',
+                              borderRadius: 9,
+                              padding: '9px 12px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              width: '100%'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
+                              <Folder size={14} style={{ color: 'var(--accent-amber)', flexShrink: 0 }} />
+                              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {folder.name}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, flexShrink: 0 }}>
+                              {folder.children?.length || 0}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
             </div>
           </div>

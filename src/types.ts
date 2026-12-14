@@ -125,6 +125,7 @@ export interface TableOfContentsItem {
   id: string;
   text: string;
   level: number;
+  line?: number;
 }
 
 export type ViewMode = 'dashboard' | 'split' | 'preview' | 'focus';

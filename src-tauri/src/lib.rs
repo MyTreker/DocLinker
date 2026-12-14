@@ -568,6 +568,7 @@ fn scan_directory(
     app: AppHandle,
     state: State<AppState>,
     dir_path: String,
+    persist: Option<bool>,
 ) -> Option<DirectoryScanResponse> {
     let path = PathBuf::from(&dir_path);
     if dir_path.is_empty() || !path.exists() {
@@ -579,8 +580,10 @@ fn scan_directory(
         .unwrap_or_else(|| dir_path.clone());
     let (sub_dirs, files) = scan_directory_recursively(&path, &dir_name, "");
     let cfg = get_saved_config(&app);
-    save_config(&app, None, Some(Some(dir_path.clone())));
-    setup_vault_watcher(&app, &state, &path);
+    if persist.unwrap_or(true) {
+        save_config(&app, None, Some(Some(dir_path.clone())));
+        setup_vault_watcher(&app, &state, &path);
+    }
 
     Some(DirectoryScanResponse {
         name: dir_name,

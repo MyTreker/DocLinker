@@ -6,7 +6,6 @@ import {
   X, 
   Cpu,
   RotateCcw,
-  RotateCw,
   SkipBack,
   SkipForward,
   Volume2,
@@ -19,9 +18,8 @@ import {
   isNaturalVoice,
   speakCleanText,
   stopLocalSystemTts,
-  pauseLocalSystemTts,
-  resumeLocalSystemTts,
   extractParagraphs,
+  extractParagraphsFromDom,
   type ParagraphInfo
 } from '../utils/geminiTtsService';
 import type { FileItem } from '../types';
@@ -54,6 +52,8 @@ function saveSettings(update: Partial<TtsSettings>) {
 
 interface TtsPlayerPanelProps {
   file: FileItem;
+  previewRef?: React.RefObject<HTMLDivElement | null>;
+  renderedHtml?: string;
   onClose: () => void;
   onBoundaryChange?: (charIndex: number, charLength: number, word: string, paragraphInfo?: ParagraphInfo) => void;
   onParagraphChange?: (paragraph: ParagraphInfo) => void;
@@ -62,6 +62,8 @@ interface TtsPlayerPanelProps {
 
 export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
   file,
+  previewRef,
+  renderedHtml,
   onClose,
   onBoundaryChange,
   onParagraphChange,
@@ -95,14 +97,26 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
   const [, setCurrentWord] = useState<string>('');
 
   const sleepTimerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const playParagraphRef = useRef<((idx: number, speedVal?: number, pitchVal?: number, volVal?: number) => void) | null>(null);
+  const currentSentenceIdxRef = useRef<number>(0);
+  const playParagraphRef = useRef<((idx: number, speedVal?: number, pitchVal?: number, volVal?: number, vName?: string, startSentence?: number) => void) | null>(null);
 
-  // Extract paragraphs from note content
+  // Extract paragraphs directly from the rendered DOM when available (1:1 exact block mapping, zero duplicate-word jumps)
   useEffect(() => {
-    const extracted = extractParagraphs(file.content || '');
-    setParagraphs(extracted);
-    setCurrentParagraphIdx(0);
-  }, [file.content]);
+    const raf = requestAnimationFrame(() => {
+      if (previewRef?.current) {
+        const { paragraphs: domParagraphs } = extractParagraphsFromDom(previewRef.current);
+        if (domParagraphs.length > 0) {
+          setParagraphs(domParagraphs);
+          setCurrentParagraphIdx((prev) => Math.min(prev, domParagraphs.length - 1));
+          return;
+        }
+      }
+      const extracted = extractParagraphs(file.content || '');
+      setParagraphs(extracted);
+      setCurrentParagraphIdx(0);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [file.content, renderedHtml, previewRef]);
 
   // Load Installed Voices (Restoring Saved Voice preference)
   useEffect(() => {
@@ -174,21 +188,31 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
     };
   }, [sleepOption]);
 
-  // Play Specific Paragraph (100% Reliable Paragraph-by-Paragraph Execution)
+  // Play Specific Paragraph (100% Reliable Paragraph-by-Paragraph & Sentence-Resumable Execution)
   const playParagraph = useCallback((
     targetIdx: number,
     spd = speed,
     ptc = pitch,
     vol = volume,
-    vName?: string
+    vName?: string,
+    startSentence = 0
   ) => {
     if (paragraphs.length === 0) return;
 
-    const clampedIdx = Math.max(0, Math.min(paragraphs.length - 1, targetIdx));
+    // Skip any empty paragraphs forward
+    let clampedIdx = Math.max(0, Math.min(paragraphs.length - 1, targetIdx));
+    while (clampedIdx < paragraphs.length - 1 && !paragraphs[clampedIdx]?.cleanText?.trim()) {
+      clampedIdx++;
+    }
     const targetPara = paragraphs[clampedIdx];
-    if (!targetPara || !targetPara.cleanText) return;
+    if (!targetPara || !targetPara.cleanText?.trim()) {
+      setIsPlaying(false);
+      setIsPaused(false);
+      return;
+    }
 
     const activeVoice = vName !== undefined ? vName : selectedVoice;
+    currentSentenceIdxRef.current = startSentence;
 
     try {
       setErrorMessage(null);
@@ -205,6 +229,10 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
         speed: spd,
         pitch: ptc,
         volume: vol,
+        startSentenceIndex: startSentence,
+        onSentenceChange: (sentenceIdx) => {
+          currentSentenceIdxRef.current = sentenceIdx;
+        },
         onBoundary: (charIdx, charLength, word) => {
           setCurrentWord(word);
           if (onBoundaryChange) {
@@ -213,10 +241,11 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
         },
         onEnd: () => {
           setCurrentWord('');
+          currentSentenceIdxRef.current = 0;
           // Auto advance to next paragraph
           if (clampedIdx + 1 < paragraphs.length) {
             if (playParagraphRef.current) {
-              playParagraphRef.current(clampedIdx + 1, spd, ptc, vol);
+              playParagraphRef.current(clampedIdx + 1, spd, ptc, vol, activeVoice, 0);
             }
           } else {
             // End of note reached
@@ -228,7 +257,7 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
         onError: (err) => {
           setIsPlaying(false);
           setIsPaused(false);
-          if (err?.error !== 'interrupted') {
+          if (err?.error !== 'interrupted' && err?.error !== 'canceled') {
             setErrorMessage('Local Speech encountered an error.');
           }
         }
@@ -254,22 +283,22 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
     playParagraphRef.current = playParagraph;
   }, [playParagraph]);
 
-  // Play / Pause / Resume Toggle
+  // Play / Pause / Resume Toggle (uses clean cancel + sentence-index resume to avoid WebView2 SAPI5 pause hangs)
   const togglePlayPause = useCallback(() => {
     if (!isPlaying) {
-      playParagraph(currentParagraphIdx);
+      playParagraph(currentParagraphIdx, speed, pitch, volume, selectedVoice, 0);
     } else if (isPaused) {
-      resumeLocalSystemTts();
-      setIsPaused(false);
+      playParagraph(currentParagraphIdx, speed, pitch, volume, selectedVoice, currentSentenceIdxRef.current);
     } else {
-      pauseLocalSystemTts();
+      stopLocalSystemTts();
       setIsPaused(true);
     }
-  }, [isPlaying, isPaused, playParagraph, currentParagraphIdx]);
+  }, [isPlaying, isPaused, playParagraph, currentParagraphIdx, speed, pitch, volume, selectedVoice]);
 
   // Stop Speech
   const handleStop = useCallback(() => {
     stopLocalSystemTts();
+    currentSentenceIdxRef.current = 0;
     setIsPlaying(false);
     setIsPaused(false);
     setCurrentWord('');
@@ -458,17 +487,7 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
             onClick={togglePlayPause} 
             title={!isPlaying ? 'Start Reading (Space or Alt+P)' : isPaused ? 'Resume Reading (Space or Alt+P)' : 'Pause Reading (Space or Alt+P)'}
           >
-            {!isPlaying || isPaused ? <Play size={16} style={{ marginLeft: 2 }} /> : <Pause size={16} />}
-          </button>
-
-          {/* Forward Skip / Next Paragraph */}
-          <button
-            className="tts-btn-icon"
-            onClick={handleNextParagraph}
-            disabled={currentParagraphIdx >= paragraphs.length - 1}
-            title="Forward Skip (Next Paragraph)"
-          >
-            <RotateCw size={13} />
+            {!isPlaying || isPaused ? <Play size={15} style={{ marginLeft: 2 }} /> : <Pause size={15} />}
           </button>
 
           {/* Next Paragraph */}
@@ -493,23 +512,48 @@ export const TtsPlayerPanel: React.FC<TtsPlayerPanelProps> = ({
           )}
         </div>
 
-        {/* Center: Live Status & Word Karaoke Preview */}
-        <div className="tts-status-info">
-          <span className={`tts-live-dot ${isPlaying && !isPaused ? 'active' : ''}`} />
-          <span className="tts-status-text">
-            {isPlaying && !isPaused 
-              ? `Section ${currentParagraphIdx + 1} of ${Math.max(1, paragraphs.length)}` 
-              : isPaused 
-              ? 'Paused' 
-              : 'Ready'}
-          </span>
-          {/* Audio Equalizer Visualizer */}
-          <div className={`notestack-equalizer ${isPlaying && !isPaused ? 'animating' : ''}`}>
-            <div className="eq-bar bar-1" />
-            <div className="eq-bar bar-2" />
-            <div className="eq-bar bar-3" />
-            <div className="eq-bar bar-4" />
+        {/* Center: Interactive Section Scrubber & Live Snippet */}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className="tts-status-info" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+              <span className={`tts-live-dot ${isPlaying && !isPaused ? 'active' : ''}`} />
+              <span className="tts-status-text" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {paragraphs[currentParagraphIdx]?.rawMatchText || (isPaused ? 'Paused' : 'Ready to read')}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              <span style={{ fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
+                {paragraphs.length > 0 ? `${currentParagraphIdx + 1}/${paragraphs.length}` : '0/0'}
+              </span>
+              <div className={`notestack-equalizer ${isPlaying && !isPaused ? 'animating' : ''}`}>
+                <div className="eq-bar bar-1" />
+                <div className="eq-bar bar-2" />
+                <div className="eq-bar bar-3" />
+                <div className="eq-bar bar-4" />
+              </div>
+            </div>
           </div>
+
+          {paragraphs.length > 1 && (
+            <input
+              type="range"
+              min={0}
+              max={paragraphs.length - 1}
+              value={currentParagraphIdx}
+              onChange={(e) => {
+                const idx = parseInt(e.target.value, 10);
+                setCurrentParagraphIdx(idx);
+                if (isPlaying && !isPaused) {
+                  playParagraph(idx, speed, pitch, volume, selectedVoice, 0);
+                } else if (onParagraphChange && paragraphs[idx]) {
+                  onParagraphChange(paragraphs[idx]);
+                }
+              }}
+              className="tts-range-input"
+              title={`Jump to section ${currentParagraphIdx + 1} of ${paragraphs.length}`}
+              style={{ width: '100%', height: 4 }}
+            />
+          )}
         </div>
 
         {/* Right: Speed Presets */}

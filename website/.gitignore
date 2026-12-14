@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Next.js build & export
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local env & OS
+.env*.local
+.DS_Store
