@@ -27,6 +27,46 @@ const HERO_SCREENSHOT: ScreenshotSpec = {
     'Interactive force-directed knowledge graph showing folders, notes, and cross-links across your entire local vault.',
 };
 
+const HERO_EXTRA_SCREENSHOTS: ScreenshotSpec[] = [
+  {
+    id: 'hero-image-viewer',
+    filename: 'image-viewer.png',
+    title: 'Native Image & Media Viewer',
+    description: 'Clean zoomable image viewer with automatic subfolder gallery navigation.',
+  },
+  {
+    id: 'hero-csv-grid',
+    filename: 'csv-grid-viewer.png',
+    title: 'CSV Grid Viewer & Filter',
+    description: 'Fast Rust-parsed CSV table viewer with column inspection and export.',
+  },
+  {
+    id: 'hero-mermaid-modal',
+    filename: 'mermaid-fullscreen-modal.png',
+    title: 'Fullscreen Mermaid Diagram Lightbox',
+    description: 'Inspect complex architecture and sequence diagrams in an interactive pan/zoom modal.',
+  },
+  {
+    id: 'hero-pdf-math',
+    filename: 'pdf-math-notes.png',
+    title: 'Technical PDF & Math Rendering',
+    description: 'High-DPI Rust PDF rendering tailored for research papers and lecture notes.',
+  },
+  {
+    id: 'hero-md-code',
+    filename: 'markdown-preview-code.png',
+    title: 'Markdown Code Blocks & Syntax Highlighting',
+    description: 'Clean code blocks with copy buttons and balanced reading typography.',
+  },
+  {
+    id: 'hero-md-katex',
+    filename: 'markdown-katex-math.png',
+    title: 'Markdown KaTeX Math & Equations',
+    description:
+      'Offline inline and display KaTeX equations with saved font scaling, Outline TOC, and Read Aloud.',
+  },
+];
+
 const GALLERY_SCREENSHOTS: ScreenshotSpec[] = [
   {
     id: 'summary',
@@ -111,6 +151,83 @@ const GALLERY_SCREENSHOTS: ScreenshotSpec[] = [
     title: 'YouTube Notes & Playlist Drawer (.yt)',
     description:
       'Organize video lectures and full YouTube playlists in JSON .yt files with auto-advance and playback speed controls.',
+  },
+  {
+    id: 'cd-audio-2',
+    filename: 'cd-audio-player-2.png',
+    title: 'CD Audio Player — Track Queue & Controls',
+    description:
+      'Clean audio playback interface with subfolder Up Next queue, repeat/shuffle, and speed controls.',
+  },
+  {
+    id: 'code-ide',
+    filename: 'code-editor-ide.png',
+    title: 'CodeMirror 6 Multi-Language Editor',
+    description:
+      'Syntax-highlighted source editing with customizable themes, tab sizes, and word wrap.',
+  },
+  {
+    id: 'csv-raw',
+    filename: 'csv-raw-viewer.png',
+    title: 'CSV Raw & Delimited View',
+    description:
+      'Inspect raw CSV text alongside structured spreadsheet parsing.',
+  },
+  {
+    id: 'docx-viewer',
+    filename: 'docx-viewer.png',
+    title: 'Word Document (.docx) Reading View',
+    description:
+      'Crisp native wordcraft page layout for reports, assignments, and documentation.',
+  },
+  {
+    id: 'jupyter-code',
+    filename: 'jupyter-notebook-code.png',
+    title: 'Jupyter Notebook Code & Equations',
+    description:
+      'Structured Python cells and LaTeX math equations rendered cleanly inside .ipynb files.',
+  },
+  {
+    id: 'md-ascii',
+    filename: 'markdown-preview-ascii.png',
+    title: 'Markdown ASCII Diagrams & Notes',
+    description:
+      'Monospace-aligned ASCII blocks and technical notes rendered cleanly in Preview mode.',
+  },
+  {
+    id: 'md-diagram',
+    filename: 'markdown-preview-diagram.png',
+    title: 'Markdown Embedded Diagrams',
+    description:
+      'Visual flowcharts and architecture diagrams embedded directly inside Markdown documents.',
+  },
+  {
+    id: 'pdf-single',
+    filename: 'pdf-single-page.png',
+    title: 'PDF Single-Page Reading Mode',
+    description:
+      'Focused single-page PDF view powered by the pure-Rust hayro engine.',
+  },
+  {
+    id: 'pdf-select',
+    filename: 'pdf-text-selection.png',
+    title: 'PDF Drag-to-Copy Text Selection',
+    description:
+      'Accurate text selection layer over Rust-rasterized PDF pages.',
+  },
+  {
+    id: 'text-editor',
+    filename: 'text-editor-view.png',
+    title: 'Plain Text Editor View',
+    description:
+      'Fast, distraction-free editor for .txt logs, configs, and quick scratchpads.',
+  },
+  {
+    id: 'xlsx-viewer',
+    filename: 'xlsx-spreadsheet-viewer.png',
+    title: 'Excel (.xlsx) Multi-Sheet Grid',
+    description:
+      'Fast Rust-parsed workbook viewer with sheet tabs and responsive theme-matched scrollbars.',
   },
 ];
 
@@ -229,7 +346,13 @@ export default function HomePage() {
             </div>
 
             <div className="hero-preview-wrap">
-              <HeroShowcase items={[HERO_SCREENSHOT, ...GALLERY_SCREENSHOTS]} />
+              <HeroShowcase
+                items={[
+                  HERO_SCREENSHOT,
+                  ...GALLERY_SCREENSHOTS.filter((item) => item.id !== 'youtube'),
+                  ...HERO_EXTRA_SCREENSHOTS,
+                ]}
+              />
             </div>
           </div>
         </section>
@@ -278,7 +401,7 @@ export default function HomePage() {
             </div>
 
             <div className="gallery-grid">
-              {GALLERY_SCREENSHOTS.map((spec) => (
+              {[...GALLERY_SCREENSHOTS, ...HERO_EXTRA_SCREENSHOTS].map((spec) => (
                 <ScreenshotFrame key={spec.id} spec={spec} />
               ))}
             </div>

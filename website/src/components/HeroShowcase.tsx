@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import type { ScreenshotSpec } from './ScreenshotFrame';
 
 export default function HeroShowcase({ items }: { items: ScreenshotSpec[] }) {
-  const [slides, setSlides] = useState<ScreenshotSpec[]>(items.slice(0, 5));
+  const [slides, setSlides] = useState<ScreenshotSpec[]>(items);
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [zoomed, setZoomed] = useState<boolean>(false);
 
@@ -16,7 +16,7 @@ export default function HeroShowcase({ items }: { items: ScreenshotSpec[] }) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    setSlides(pool.slice(0, Math.min(5, pool.length)));
+    setSlides(pool);
     setActiveIdx(0);
   }, [items]);
 

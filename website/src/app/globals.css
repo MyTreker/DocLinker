@@ -284,15 +284,14 @@ code, pre {
 .hero-stage {
   position: relative;
   background: var(--bg-surface);
-  border: 1px solid var(--border-color);
+  border: none;
   border-radius: 0;
   overflow: hidden;
   box-shadow: var(--shadow-lg), var(--shadow-glow);
-  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: box-shadow 0.25s ease;
 }
 
 .hero-stage:hover {
-  border-color: var(--border-highlight);
   box-shadow: var(--shadow-lg), 0 0 48px rgba(99, 102, 241, 0.3);
 }
 
@@ -361,13 +360,15 @@ code, pre {
 
 .hero-dots {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
 .hero-dot-btn {
-  width: 22px;
-  height: 5px;
+  width: 12px;
+  height: 4px;
   border-radius: 999px;
   border: none;
   background: rgba(255, 255, 255, 0.16);
@@ -380,21 +381,20 @@ code, pre {
 }
 
 .hero-dot-btn.active {
-  width: 36px;
+  width: 24px;
   background: var(--primary);
 }
 
 .app-window-frame {
   background: var(--bg-surface);
-  border: 1px solid var(--border-color);
+  border: none;
   border-radius: 0;
   overflow: hidden;
   box-shadow: var(--shadow-lg), var(--shadow-glow);
-  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: box-shadow 0.25s ease;
 }
 
 .app-window-frame:hover {
-  border-color: var(--border-highlight);
   box-shadow: var(--shadow-lg), 0 0 48px rgba(99, 102, 241, 0.3);
 }
 
@@ -523,15 +523,14 @@ code, pre {
 .screenshot-media {
   position: relative;
   background: var(--bg-surface);
-  border: 1px solid var(--border-color);
+  border: none;
   border-radius: 0;
   overflow: hidden;
   box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
-  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+  transition: box-shadow 0.22s ease;
 }
 
 .screenshot-card:hover .screenshot-media {
-  border-color: var(--border-highlight);
   box-shadow: var(--shadow-lg), 0 0 44px rgba(99, 102, 241, 0.28);
 }
 
@@ -733,7 +732,7 @@ code, pre {
   max-width: 1120px;
   width: 100%;
   background: var(--bg-surface);
-  border: 1px solid var(--border-color);
+  border: none;
   border-radius: 0;
   overflow: hidden;
 }
@@ -801,15 +800,32 @@ code, pre {
 .guide-content {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 28px;
 }
 
 .guide-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
-  padding: 26px 28px;
+  border-radius: 14px;
+  padding: 28px 30px;
   scroll-margin-top: 84px;
+}
+
+.guide-chapter-tag {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.guide-lead {
+  font-size: 0.96rem;
+  color: var(--text-main);
+  line-height: 1.65;
+  margin-bottom: 16px;
 }
 
 .guide-card-header {
@@ -878,25 +894,25 @@ code, pre {
 
 .guide-step {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
-  padding: 12px 14px;
+  padding: 14px 16px;
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .guide-step-num {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: var(--primary-light);
-  border: 1px solid var(--border-highlight);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--bg-surface-hover);
+  border: 1px solid var(--border-color);
   color: var(--text-main);
   font-family: var(--font-mono), monospace;
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: 0.76rem;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
