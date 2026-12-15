@@ -10,12 +10,15 @@ import {
   Volume2,
   VolumeX,
   Disc3,
-  ListMusic,
-  PanelRightClose,
-  PanelRightOpen
+  RotateCcw,
+  RotateCw,
+  Timer
 } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { FileItem } from '../types';
 import { ensureFileContentLoaded, getFileType } from '../utils/fileSystem';
+import { isTauriRuntime } from '../utils/craftViewers';
 import { extractAudioMetadata, type AudioMetadata } from '../utils/audioMetadata';
 
 interface AudioViewerProps {
@@ -27,7 +30,8 @@ interface AudioViewerProps {
 type RepeatMode = 'off' | 'all' | 'one';
 
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba']);
-const SPEED_OPTIONS = [1, 1.25, 1.5, 2, 0.75];
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const SLEEP_OPTIONS = [0, 15, 30, 60];
 
 function isAudioItem(item: FileItem): boolean {
   if (item.type === 'folder') return false;
@@ -103,202 +107,157 @@ interface CdDiscProps {
   isPlaying: boolean;
   activeCoverUrl: string | null;
   displayTitle: string;
+  playbackRate: number;
   onTogglePlay: () => void;
 }
 
-const CdDisc = React.memo<CdDiscProps>(({ isPlaying, activeCoverUrl, displayTitle, onTogglePlay }) => (
-  <div
-    onClick={onTogglePlay}
-    title={isPlaying ? 'Pause' : 'Play'}
-    style={{
-      position: 'relative',
-      width: 244,
-      height: 244,
-      borderRadius: '50%',
-      cursor: 'pointer',
-      boxShadow: isPlaying
-        ? '0 24px 56px rgba(0, 0, 0, 0.45)'
-        : '0 14px 36px rgba(0, 0, 0, 0.32)',
-      transition: 'box-shadow 0.4s ease, transform 0.25s ease',
-      transform: isPlaying ? 'scale(1)' : 'scale(0.97)'
-    }}
-  >
-    <div
-      style={{
-        width: '100%',
-        height: '100%',
-        borderRadius: '50%',
-        position: 'relative',
-        overflow: 'hidden',
-        border: '1px solid rgba(255, 255, 255, 0.14)',
-        background: activeCoverUrl
-          ? 'var(--bg-surface)'
-          : 'conic-gradient(from 120deg, #1e1b4b, #312e81, #0f172a, #4f46e5, #1e1b4b)',
-        animation: 'audioCdSpin 12s linear infinite',
-        animationPlayState: isPlaying ? 'running' : 'paused',
-        willChange: 'transform'
-      }}
-    >
-      {activeCoverUrl ? (
-        <img
-          src={activeCoverUrl}
-          alt={displayTitle}
-          decoding="async"
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-      ) : (
+const CdDisc = React.memo<CdDiscProps>(
+  ({ isPlaying, activeCoverUrl, displayTitle, playbackRate, onTogglePlay }) => {
+    const spinDuration = Math.max(4, Math.round((10 / (playbackRate || 1)) * 10) / 10);
+    return (
+      <div
+        onClick={onTogglePlay}
+        title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+        style={{
+          position: 'relative',
+          width: 316,
+          height: 316,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          userSelect: 'none'
+        }}
+      >
+        {/* Outer Turntable Halo Ring */}
         <div
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'rgba(255, 255, 255, 0.2)'
+            position: 'absolute',
+            inset: -12,
+            borderRadius: '50%',
+            border: isPlaying
+              ? '1px solid rgba(99, 102, 241, 0.35)'
+              : '1px solid var(--border-color)',
+            boxShadow: isPlaying
+              ? '0 0 44px rgba(99, 102, 241, 0.16)'
+              : 'none',
+            animation: isPlaying ? 'audioHaloPulse 2.8s ease-in-out infinite' : 'none',
+            pointerEvents: 'none',
+            transition: 'border-color 0.35s ease, box-shadow 0.35s ease'
+          }}
+        />
+
+        {/* Main Spinning Disc */}
+        <div
+          style={{
+            position: 'relative',
+            width: 316,
+            height: 316,
+            borderRadius: '50%',
+            boxShadow: isPlaying
+              ? '0 28px 64px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.12)'
+              : '0 16px 40px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.08)',
+            transform: isPlaying ? 'scale(1)' : 'scale(0.965)',
+            transition: 'transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease'
           }}
         >
-          <Disc3 size={112} strokeWidth={1} />
-        </div>
-      )}
-
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          borderRadius: '50%',
-          background:
-            'conic-gradient(from 0deg, rgba(255,255,255,0.12), transparent 22%, transparent 50%, rgba(255,255,255,0.08) 72%, transparent)',
-          pointerEvents: 'none'
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          borderRadius: '50%',
-          background:
-            'repeating-radial-gradient(circle at center, transparent 0px, transparent 7px, rgba(255,255,255,0.03) 8px, transparent 9px)',
-          pointerEvents: 'none'
-        }}
-      />
-    </div>
-
-    <div
-      style={{
-        position: 'absolute',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        width: 52,
-        height: 52,
-        borderRadius: '50%',
-        background: 'rgba(15, 23, 42, 0.55)',
-        backdropFilter: 'blur(8px)',
-        border: '1.5px solid rgba(255, 255, 255, 0.25)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'none'
-      }}
-    >
-      <div
-        style={{
-          width: 16,
-          height: 16,
-          borderRadius: '50%',
-          background: 'var(--bg-main)',
-          border: '1.5px solid rgba(255, 255, 255, 0.3)'
-        }}
-      />
-    </div>
-  </div>
-));
-
-interface TrackListDrawerProps {
-  tracks: FileItem[];
-  currentTrackId: string;
-  currentTrackFullPath?: string;
-  onSelectTrack: (track: FileItem) => void;
-}
-
-const TrackListDrawer = React.memo<TrackListDrawerProps>(
-  ({ tracks, currentTrackId, currentTrackFullPath, onSelectTrack }) => (
-    <aside
-      style={{
-        width: 260,
-        flexShrink: 0,
-        background: 'var(--bg-surface)',
-        borderLeft: '1px solid var(--border-color)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden'
-      }}
-    >
-      <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          <ListMusic size={13} style={{ color: 'var(--primary)' }} />
-          Up Next ({tracks.length})
-        </span>
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {tracks.map((track, idx) => {
-          const isActive =
-            track.id === currentTrackId ||
-            Boolean(track.fullPath && currentTrackFullPath && track.fullPath === currentTrackFullPath);
-          const cleanName = track.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-          const trackExt = (track.extension || track.name.split('.').pop() || '').toUpperCase();
-          return (
-            <div
-              key={track.id}
-              onClick={() => onSelectTrack(track)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 9,
-                padding: '7px 9px',
-                borderRadius: 8,
-                background: isActive ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
-                cursor: 'pointer',
-                transition: 'background-color 0.15s ease'
-              }}
-            >
-              <span
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: '50%',
+              position: 'relative',
+              overflow: 'hidden',
+              background: activeCoverUrl
+                ? 'var(--bg-surface)'
+                : 'conic-gradient(from 135deg, #18181b, #27272a, #1e1b4b, #312e81, #18181b)',
+              animation: `audioCdSpin ${spinDuration}s linear infinite`,
+              animationPlayState: isPlaying ? 'running' : 'paused',
+              willChange: 'transform'
+            }}
+          >
+            {activeCoverUrl ? (
+              <img
+                src={activeCoverUrl}
+                alt={displayTitle}
+                decoding="async"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            ) : (
+              <div
                 style={{
-                  width: 16,
-                  textAlign: 'center',
-                  fontSize: '0.68rem',
-                  fontFamily: 'var(--font-mono)',
-                  fontWeight: 700,
-                  color: isActive ? 'var(--primary)' : 'var(--text-dim)',
-                  flexShrink: 0
+                  width: '100%',
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'rgba(255, 255, 255, 0.16)'
                 }}
               >
-                {isActive ? '▶' : idx + 1}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: '0.77rem',
-                    fontWeight: isActive ? 700 : 500,
-                    color: isActive ? 'var(--text-main)' : 'var(--text-muted)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis'
-                  }}
-                >
-                  {cleanName}
-                </div>
+                <Disc3 size={156} strokeWidth={0.9} />
               </div>
-              <span style={{ fontSize: '0.62rem', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)', flexShrink: 0 }}>
-                {trackExt}
-              </span>
-            </div>
-          );
-        })}
+            )}
+
+            {/* Optical Specular Sheen */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                background:
+                  'conic-gradient(from 25deg, rgba(255,255,255,0.16), transparent 18%, transparent 48%, rgba(255,255,255,0.1) 66%, transparent 86%)',
+                pointerEvents: 'none'
+              }}
+            />
+
+            {/* Fine Concentric Grooves */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                background:
+                  'repeating-radial-gradient(circle at center, transparent 0px, transparent 5px, rgba(255,255,255,0.035) 6px, transparent 7px)',
+                pointerEvents: 'none'
+              }}
+            />
+          </div>
+
+          {/* Center Metallic Spindle Ring */}
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              width: 68,
+              height: 68,
+              borderRadius: '50%',
+              background: 'rgba(18, 18, 22, 0.65)',
+              backdropFilter: 'blur(10px)',
+              border: '1.5px solid rgba(255, 255, 255, 0.28)',
+              boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none'
+            }}
+          >
+            <div
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                background: 'var(--bg-main)',
+                border: '2px solid rgba(255, 255, 255, 0.35)',
+                boxShadow: '0 0 0 3px rgba(0, 0, 0, 0.25)'
+              }}
+            />
+          </div>
+        </div>
       </div>
-    </aside>
-  )
+    );
+  }
 );
 
 export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], isStandaloneLaunch = false }) => {
@@ -315,8 +274,13 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
-  const [showPlaylist, setShowPlaylist] = useState<boolean>(true);
   const [shouldAutoplay, setShouldAutoplay] = useState<boolean>(false);
+
+  // Extra Audio Controls: A-B Loop & Sleep Timer
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
+  const [sleepMinutes, setSleepMinutes] = useState<number>(0);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const trackObjectUrlRef = useRef<string | null>(null);
@@ -326,6 +290,8 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
     setCurrentTrack(file);
     setCurrentTime(0);
     setDuration(0);
+    setLoopA(null);
+    setLoopB(null);
   }, [file.id, file.fullPath]);
 
   const { subfolderTracks, coverImageCandidate } = useMemo(() => {
@@ -439,21 +405,50 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
   }, []);
 
   useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    el.volume = isMuted ? 0 : volume;
-    el.playbackRate = playbackRate;
-  }, [volume, isMuted, playbackRate, audioSrc]);
+    if (!audioRef.current) return;
+    audioRef.current.volume = isMuted ? 0 : volume;
+  }, [volume, isMuted]);
 
-  const currentTrackIndex = useMemo(() => {
-    return subfolderTracks.findIndex(
-      (t) => t.id === currentTrack.id || (t.fullPath && t.fullPath === currentTrack.fullPath)
-    );
-  }, [subfolderTracks, currentTrack]);
+  useEffect(() => {
+    if (!audioRef.current) return;
+    audioRef.current.playbackRate = playbackRate;
+  }, [playbackRate, audioSrc]);
+
+  // Sleep Timer Countdown
+  useEffect(() => {
+    if (sleepMinutes <= 0) {
+      setSleepRemainingSec(0);
+      return;
+    }
+    setSleepRemainingSec(sleepMinutes * 60);
+    const id = setInterval(() => {
+      setSleepRemainingSec((prev) => {
+        if (prev <= 1) {
+          clearInterval(id);
+          audioRef.current?.pause();
+          setSleepMinutes(0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sleepMinutes]);
+
+  const currentTrackIndex = useMemo(
+    () =>
+      subfolderTracks.findIndex(
+        (t) => t.id === currentTrack.id || (t.fullPath && t.fullPath === currentTrack.fullPath)
+      ),
+    [subfolderTracks, currentTrack]
+  );
 
   const playTrackItem = useCallback((track: FileItem) => {
     setShouldAutoplay(true);
     setCurrentTime(0);
+    setDuration(0);
+    setLoopA(null);
+    setLoopB(null);
     setCurrentTrack(track);
   }, []);
 
@@ -462,10 +457,9 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
       if (subfolderTracks.length === 0) return;
 
       if (fromAutoEnd && repeatMode === 'one') {
-        const el = audioRef.current;
-        if (el) {
-          el.currentTime = 0;
-          el.play().catch(() => {});
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+          audioRef.current.play().catch(() => {});
         }
         return;
       }
@@ -513,6 +507,37 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
     }
   }, [audioSrc]);
 
+  const skipBy = useCallback(
+    (deltaSec: number) => {
+      const el = audioRef.current;
+      if (!el) return;
+      const target = Math.min(Math.max(0, el.currentTime + deltaSec), duration || el.duration || 0);
+      el.currentTime = target;
+      setCurrentTime(target);
+    },
+    [duration]
+  );
+
+  const handleAbLoopClick = () => {
+    if (loopA === null) {
+      setLoopA(currentTime);
+    } else if (loopB === null) {
+      if (currentTime > loopA + 0.3) {
+        setLoopB(currentTime);
+      } else {
+        setLoopA(null);
+      }
+    } else {
+      setLoopA(null);
+      setLoopB(null);
+    }
+  };
+
+  const cycleSleepTimer = () => {
+    const idx = SLEEP_OPTIONS.indexOf(sleepMinutes);
+    setSleepMinutes(SLEEP_OPTIONS[(idx + 1) % SLEEP_OPTIONS.length]);
+  };
+
   const cycleRepeatMode = () => {
     setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
   };
@@ -530,9 +555,112 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
   const activeCoverUrl = metadata.coverUrl || folderCoverUrl;
   const extLabel = (currentTrack.extension || currentTrack.name.split('.').pop() || 'AUDIO').toUpperCase();
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const loopAPct = duration > 0 && loopA !== null ? Math.min(100, (loopA / duration) * 100) : null;
+  const loopBPct = duration > 0 && loopB !== null ? Math.min(100, (loopB / duration) * 100) : null;
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    try {
+      const artworkUrl = activeCoverUrl || `${window.location.origin}/nodirlogo.png`;
+      ms.metadata = new MediaMetadata({
+        title: displayTitle,
+        artist: displayArtist,
+        album: displayAlbum || 'noDir',
+        artwork: [{ src: artworkUrl, sizes: '512x512', type: 'image/png' }]
+      });
+    } catch {}
+    try {
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {}
+  }, [displayTitle, displayArtist, displayAlbum, activeCoverUrl, isPlaying]);
+
+  const hasPlayedSmtcRef = useRef(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (isPlaying) {
+      hasPlayedSmtcRef.current = true;
+    }
+    if (!hasPlayedSmtcRef.current) return;
+    invoke('update_smtc_metadata', {
+      title: displayTitle,
+      artist: displayArtist,
+      album: displayAlbum || 'noDir',
+      isPlaying,
+      mediaType: 'music',
+    }).catch(() => {});
+  }, [displayTitle, displayArtist, displayAlbum, isPlaying]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    return () => {
+      invoke('clear_smtc_metadata').catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    listen<string>('smtc-action', (event) => {
+      const act = event.payload;
+      if (act === 'play') audioRef.current?.play().catch(() => {});
+      else if (act === 'pause') audioRef.current?.pause();
+      else if (act === 'next') handleNext(false);
+      else if (act === 'prev') handlePrev();
+    }).then((fn) => {
+      unlisten = fn;
+    }).catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [handlePrev, handleNext]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeSet = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {}
+    };
+    safeSet('play', () => audioRef.current?.play().catch(() => {}));
+    safeSet('pause', () => audioRef.current?.pause());
+    safeSet('previoustrack', () => handlePrev());
+    safeSet('nexttrack', () => handleNext(false));
+    safeSet('seekto', (details) => {
+      if (audioRef.current && typeof details.seekTime === 'number') {
+        audioRef.current.currentTime = details.seekTime;
+        setCurrentTime(details.seekTime);
+      }
+    });
+    return () => {
+      safeSet('play', null);
+      safeSet('pause', null);
+      safeSet('previoustrack', null);
+      safeSet('nexttrack', null);
+      safeSet('seekto', null);
+    };
+  }, [handlePrev, handleNext]);
 
   return (
     <div
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlay();
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          skipBy(-5);
+        } else if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          skipBy(5);
+        } else if (e.key === 'm' || e.key === 'M') {
+          setIsMuted((m) => !m);
+        }
+      }}
       style={{
         width: '100%',
         height: '100%',
@@ -540,7 +668,8 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
         background: 'var(--bg-main)',
         color: 'var(--text-main)',
         overflow: 'hidden',
-        position: 'relative'
+        position: 'relative',
+        outline: 'none'
       }}
     >
       <style>{`
@@ -548,10 +677,14 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
         }
+        @keyframes audioHaloPulse {
+          0%, 100% { transform: scale(1); opacity: 0.7; }
+          50% { transform: scale(1.025); opacity: 1; }
+        }
         .audio-range {
           -webkit-appearance: none;
           appearance: none;
-          height: 3px;
+          height: 4px;
           border-radius: 999px;
           outline: none;
           cursor: pointer;
@@ -559,16 +692,39 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
         .audio-range::-webkit-slider-thumb {
           -webkit-appearance: none;
           appearance: none;
-          width: 11px;
-          height: 11px;
+          width: 12px;
+          height: 12px;
           border-radius: 50%;
           background: var(--text-main);
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+          box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
           cursor: pointer;
           transition: transform 0.12s ease;
         }
         .audio-range:hover::-webkit-slider-thumb {
-          transform: scale(1.2);
+          transform: scale(1.22);
+        }
+        .audio-pill-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          background: var(--bg-surface);
+          border: 1px solid var(--border-color);
+          border-radius: 999px;
+          padding: 4px 10px;
+          font-size: 0.69rem;
+          font-family: var(--font-mono);
+          color: var(--text-muted);
+          cursor: pointer;
+          transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }
+        .audio-pill-btn:hover {
+          border-color: var(--border-highlight);
+          color: var(--text-main);
+        }
+        .audio-pill-btn.active {
+          border-color: var(--primary);
+          color: var(--primary);
+          background: rgba(99, 102, 241, 0.1);
         }
       `}</style>
 
@@ -577,7 +733,15 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
         src={audioSrc}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => {
+          const t = e.currentTarget.currentTime;
+          if (loopA !== null && loopB !== null && t >= loopB) {
+            e.currentTarget.currentTime = loopA;
+            setCurrentTime(loopA);
+            return;
+          }
+          setCurrentTime(t);
+        }}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration || 0);
           if (shouldAutoplay) {
@@ -588,7 +752,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
         onEnded={() => handleNext(true)}
       />
 
-      {/* Main Minimalist Stage */}
+      {/* Main Studio Stage */}
       <div
         style={{
           flex: 1,
@@ -596,10 +760,10 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '28px 32px',
+          padding: '24px 32px',
           minWidth: 0,
           position: 'relative',
-          overflow: 'hidden'
+          overflowY: 'auto'
         }}
       >
         {/* Ambient Blurred Backdrop from Album Art */}
@@ -607,21 +771,21 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
           <div
             style={{
               position: 'absolute',
-              width: 340,
-              height: 340,
+              width: 440,
+              height: 440,
               borderRadius: '50%',
               backgroundImage: `url(${activeCoverUrl})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
-              filter: 'blur(70px)',
-              opacity: isPlaying ? 0.24 : 0.14,
+              filter: 'blur(90px)',
+              opacity: isPlaying ? 0.24 : 0.12,
               transition: 'opacity 0.5s ease',
               pointerEvents: 'none'
             }}
           />
         )}
 
-        {/* Minimal Top Floating Actions */}
+        {/* Top Bar */}
         <div
           style={{
             position: 'absolute',
@@ -631,34 +795,25 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            pointerEvents: 'none'
+            pointerEvents: 'none',
+            zIndex: 5
           }}
         >
           <span
             style={{
-              fontSize: '0.67rem',
+              fontSize: '0.68rem',
               fontFamily: 'var(--font-mono)',
               color: 'var(--text-dim)',
               letterSpacing: '0.06em',
-              padding: '3px 8px',
+              padding: '4px 10px',
               borderRadius: 999,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-color)',
               pointerEvents: 'auto'
             }}
           >
-            {extLabel} · {currentTrackIndex >= 0 ? currentTrackIndex + 1 : 1}/{subfolderTracks.length}
+            {extLabel} · Track {currentTrackIndex >= 0 ? currentTrackIndex + 1 : 1}/{subfolderTracks.length}
           </span>
-
-          <button
-            type="button"
-            className="jnb-btn icon-only"
-            onClick={() => setShowPlaylist((p) => !p)}
-            title={showPlaylist ? 'Hide Folder Tracks' : 'Show Folder Tracks'}
-            style={{ pointerEvents: 'auto' }}
-          >
-            {showPlaylist ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-          </button>
         </div>
 
         {/* Centered Player Stack */}
@@ -667,28 +822,29 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
             position: 'relative',
             zIndex: 2,
             width: '100%',
-            maxWidth: 400,
+            maxWidth: 480,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 24
+            gap: 22
           }}
         >
-          {/* Spinning CD Disc (memoized, GPU-composited) */}
+          {/* Larger Animated CD Disc + Tonearm */}
           <CdDisc
             isPlaying={isPlaying}
             activeCoverUrl={activeCoverUrl}
             displayTitle={displayTitle}
+            playbackRate={playbackRate}
             onTogglePlay={togglePlay}
           />
 
-          {/* Track Title & Subtitle */}
-          <div style={{ textAlign: 'center', width: '100%' }}>
+          {/* Track Title & Metadata */}
+          <div style={{ textAlign: 'center', width: '100%', padding: '0 8px' }}>
             <div
               style={{
-                fontSize: '1.12rem',
+                fontSize: '1.22rem',
                 fontWeight: 700,
-                letterSpacing: '-0.015em',
+                letterSpacing: '-0.02em',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis'
@@ -698,7 +854,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
             </div>
             <div
               style={{
-                fontSize: '0.79rem',
+                fontSize: '0.82rem',
                 color: 'var(--text-muted)',
                 marginTop: 4,
                 whiteSpace: 'nowrap',
@@ -706,43 +862,71 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
                 textOverflow: 'ellipsis'
               }}
             >
-              {displayArtist}{displayAlbum ? ` · ${displayAlbum}` : ''}
+              {displayArtist}
+              {displayAlbum ? ` · ${displayAlbum}` : ''}
             </div>
           </div>
 
-          {/* Seek Bar */}
+          {/* Seek Bar + A-B Loop Indicators */}
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <input
-              type="range"
-              className="audio-range"
-              min={0}
-              max={duration || 0}
-              step={0.1}
-              value={currentTime}
-              onChange={(e) => {
-                const next = parseFloat(e.target.value);
-                setCurrentTime(next);
-                if (audioRef.current) audioRef.current.currentTime = next;
-              }}
+            <div style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center' }}>
+              {loopAPct !== null && (
+                <div
+                  title={`Loop A: ${formatTime(loopA!)}`}
+                  style={{
+                    position: 'absolute',
+                    left: `${loopAPct}%`,
+                    width: loopBPct !== null ? `${Math.max(0, loopBPct - loopAPct)}%` : 2,
+                    height: 4,
+                    background: 'rgba(16, 185, 129, 0.55)',
+                    borderRadius: 999,
+                    pointerEvents: 'none',
+                    zIndex: 1
+                  }}
+                />
+              )}
+              <input
+                type="range"
+                className="audio-range"
+                min={0}
+                max={duration || 0}
+                step={0.1}
+                value={currentTime}
+                onChange={(e) => {
+                  const next = parseFloat(e.target.value);
+                  setCurrentTime(next);
+                  if (audioRef.current) audioRef.current.currentTime = next;
+                }}
+                style={{
+                  width: '100%',
+                  background: `linear-gradient(to right, var(--primary) ${progressPct}%, var(--border-color) ${progressPct}%)`
+                }}
+              />
+            </div>
+            <div
               style={{
-                width: '100%',
-                background: `linear-gradient(to right, var(--primary) ${progressPct}%, var(--border-color) ${progressPct}%)`
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.7rem',
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--text-dim)'
               }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
+            >
               <span>{formatTime(currentTime)}</span>
-              <span>{formatTime(duration)}</span>
+              <span>
+                -{formatTime(Math.max(0, duration - currentTime))} / {formatTime(duration)}
+              </span>
             </div>
           </div>
 
-          {/* Clean Transport Controls */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+          {/* Primary Transport Controls (-10s, Prev, Play/Pause, Next, +10s) */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
             <button
               type="button"
               className="btn-icon"
               onClick={() => setIsShuffle((p) => !p)}
               title={isShuffle ? 'Shuffle: On' : 'Shuffle: Off'}
-              style={{ color: isShuffle ? 'var(--primary)' : 'var(--text-dim)', width: 30, height: 30 }}
+              style={{ color: isShuffle ? 'var(--primary)' : 'var(--text-dim)', width: 32, height: 32 }}
             >
               <Shuffle size={15} />
             </button>
@@ -750,20 +934,30 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
             <button
               type="button"
               className="btn-icon"
+              onClick={() => skipBy(-10)}
+              title="Back 10s"
+              style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
+            >
+              <RotateCcw size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-icon"
               onClick={handlePrev}
               title="Previous Track"
-              style={{ width: 34, height: 34, color: 'var(--text-main)' }}
+              style={{ width: 36, height: 36, color: 'var(--text-main)' }}
             >
-              <SkipBack size={19} />
+              <SkipBack size={20} />
             </button>
 
             <button
               type="button"
               onClick={togglePlay}
-              title={isPlaying ? 'Pause' : 'Play'}
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
               style={{
-                width: 50,
-                height: 50,
+                width: 56,
+                height: 56,
                 borderRadius: '50%',
                 border: 'none',
                 background: 'var(--text-main)',
@@ -772,11 +966,11 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.25)',
+                boxShadow: '0 10px 28px rgba(0, 0, 0, 0.32)',
                 transition: 'transform 0.15s ease'
               }}
             >
-              {isPlaying ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: 2 }} />}
+              {isPlaying ? <Pause size={22} /> : <Play size={22} style={{ marginLeft: 2 }} />}
             </button>
 
             <button
@@ -784,9 +978,19 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
               className="btn-icon"
               onClick={() => handleNext(false)}
               title="Next Track"
-              style={{ width: 34, height: 34, color: 'var(--text-main)' }}
+              style={{ width: 36, height: 36, color: 'var(--text-main)' }}
             >
-              <SkipForward size={19} />
+              <SkipForward size={20} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => skipBy(10)}
+              title="Forward 10s"
+              style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
+            >
+              <RotateCw size={16} />
             </button>
 
             <button
@@ -794,23 +998,36 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
               className="btn-icon"
               onClick={cycleRepeatMode}
               title={`Repeat: ${repeatMode}`}
-              style={{ color: repeatMode !== 'off' ? 'var(--primary)' : 'var(--text-dim)', width: 30, height: 30 }}
+              style={{ color: repeatMode !== 'off' ? 'var(--primary)' : 'var(--text-dim)', width: 32, height: 32 }}
             >
               {repeatMode === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
             </button>
           </div>
 
-          {/* Quiet Volume & Speed Footer */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, marginTop: -4 }}>
+          {/* Studio Control Bar: Volume, Speed, A-B Loop, Sleep Timer */}
+          <div
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)'
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
                 type="button"
                 className="btn-icon"
                 onClick={() => setIsMuted((m) => !m)}
-                title={isMuted ? 'Unmute' : 'Mute'}
-                style={{ width: 22, height: 22, color: 'var(--text-dim)' }}
+                title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+                style={{ width: 24, height: 24, color: 'var(--text-muted)' }}
               >
-                {isMuted || volume === 0 ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                {isMuted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
               </button>
               <input
                 type="range"
@@ -825,42 +1042,51 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
                   if (v > 0 && isMuted) setIsMuted(false);
                 }}
                 style={{
-                  width: 82,
+                  width: 88,
                   background: `linear-gradient(to right, var(--text-muted) ${(isMuted ? 0 : volume) * 100}%, var(--border-color) ${(isMuted ? 0 : volume) * 100}%)`
                 }}
               />
+              <span style={{ fontSize: '0.67rem', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)', minWidth: 28 }}>
+                {Math.round((isMuted ? 0 : volume) * 100)}%
+              </span>
             </div>
 
             <button
               type="button"
               onClick={cycleSpeed}
-              title="Playback Speed"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 999,
-                padding: '2px 9px',
-                fontSize: '0.68rem',
-                fontFamily: 'var(--font-mono)',
-                color: playbackRate !== 1 ? 'var(--primary)' : 'var(--text-muted)',
-                cursor: 'pointer'
-              }}
+              title="Cycle Playback Speed"
+              className={`audio-pill-btn ${playbackRate !== 1 ? 'active' : ''}`}
             >
               {playbackRate}x
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAbLoopClick}
+              title={
+                loopA === null
+                  ? 'Set Loop Start (A)'
+                  : loopB === null
+                    ? 'Set Loop End (B)'
+                    : 'Clear A-B Loop'
+              }
+              className={`audio-pill-btn ${loopA !== null ? 'active' : ''}`}
+            >
+              {loopA === null ? 'A–B' : loopB === null ? `A ${formatTime(loopA)}` : 'A⇄B'}
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleSleepTimer}
+              title="Sleep Timer"
+              className={`audio-pill-btn ${sleepMinutes > 0 ? 'active' : ''}`}
+            >
+              <Timer size={11} />
+              {sleepRemainingSec > 0 ? formatTime(sleepRemainingSec) : 'Sleep'}
             </button>
           </div>
         </div>
       </div>
-
-      {/* Minimalist Subfolder Tracks Drawer (memoized) */}
-      {showPlaylist && (
-        <TrackListDrawer
-          tracks={subfolderTracks}
-          currentTrackId={currentTrack.id}
-          currentTrackFullPath={currentTrack.fullPath}
-          onSelectTrack={playTrackItem}
-        />
-      )}
     </div>
   );
 };

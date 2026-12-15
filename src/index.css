@@ -162,9 +162,28 @@ html, body, #root {
   font-family: var(--font-body);
   color: var(--text-main);
   line-height: 1.6;
-  user-select: text;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.cm-editor,
+.cm-content,
+.xterm,
+.rendered-markdown,
+.rendered-markdown *,
+.craft-text-layer,
+.craft-text-layer *,
+.docx-rendered-content,
+.docx-rendered-content *,
+.jnb-output,
+.jnb-output * {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -1958,27 +1977,34 @@ button, input, select, textarea {
 }
 
 .save-btn {
-  height: 24px;
+  width: 72px;
+  min-width: 72px;
+  height: 26px;
   padding: 0 8px;
   font-size: 0.72rem;
-  font-weight: 700;
-  border-radius: 5px;
+  font-weight: 600;
+  border-radius: 6px;
   border: 1px solid var(--border-color);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .save-btn.saved {
   color: #10b981;
-  background: rgba(16, 185, 129, 0.12);
-  border-color: rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.24);
 }
 
 .save-btn.pending {
   color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.25);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.36);
 }
 
 /* Code Editor Header */
@@ -2023,23 +2049,34 @@ button, input, select, textarea {
 }
 
 .save-status-pill {
-  font-size: 0.7rem;
-  font-weight: 700;
+  width: 72px;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 4px;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .save-status-pill.saved {
   color: #10b981;
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.24);
 }
 
 .save-status-pill.pending {
   color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.36);
 }
 .toolbar-group {
   display: flex;
@@ -2783,9 +2820,6 @@ button, input, select, textarea {
 .rendered-markdown tr:nth-child(even) {
   background: var(--bg-surface-elevated);
 }
-.rendered-markdown table tr:hover td {
-  background: var(--bg-surface-hover);
-}
 
 /* ── Inline Code ───────────────────────────────────────────────────────────── */
 .rendered-markdown code:not(pre code) {
@@ -2931,7 +2965,7 @@ button, input, select, textarea {
 }
 
 .eqn-card:hover {
-  border-color: rgba(168, 85, 247, 0.35);
+  border-color: var(--border-color);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
@@ -7286,7 +7320,7 @@ button, input, select, textarea {
 }
 
 .mermaid-diagram-card:hover {
-  border-color: rgba(99, 102, 241, 0.4);
+  border-color: var(--border-color);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -7565,21 +7599,28 @@ button, input, select, textarea {
 }
 
 .mermaid-container {
-  padding: 20px;
+  padding: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  overflow-x: auto;
+  overflow: hidden;
   min-height: 120px;
   background: rgba(10, 15, 29, 0.4);
   position: relative;
 }
 
 .mermaid-container svg {
-  max-width: 100%;
-  height: auto;
+  max-width: none;
   display: block;
-  margin: 0 auto;
+  overflow: visible;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.mermaid-container foreignObject,
+.mermaid-container foreignObject * {
+  line-height: 1.35 !important;
+  overflow: visible !important;
 }
 
 /* Images in rendered markdown */
@@ -10384,7 +10425,7 @@ mark.tts-karaoke-word {
 }
 
 .code-minimal-card:hover {
-  border-color: var(--border-highlight, rgba(99, 102, 241, 0.35));
+  border-color: var(--border-color, rgba(255, 255, 255, 0.08));
 }
 
 .code-minimal-actions {
@@ -10460,7 +10501,7 @@ mark.tts-karaoke-word {
 }
 
 .mermaid-minimal-card:hover {
-  border-color: var(--border-highlight, rgba(99, 102, 241, 0.35)) !important;
+  border-color: var(--border-color, rgba(255, 255, 255, 0.08)) !important;
 }
 
 .mermaid-minimal-actions {
@@ -10826,10 +10867,6 @@ mark.tts-karaoke-word {
 
 .rendered-markdown tbody tr:nth-child(2n) td {
   background: rgba(128, 128, 128, 0.04);
-}
-
-.rendered-markdown tbody tr:hover td {
-  background: var(--bg-surface-hover);
 }
 
 .rendered-markdown a {
@@ -11517,21 +11554,34 @@ mark.tts-karaoke-word {
 }
 
 .jnb-save-dot {
+  width: 72px;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 8px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.68rem;
-  font-weight: 500;
-  color: var(--text-dim);
-  padding: 2px 6px;
+  justify-content: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .jnb-save-dot.saved {
-  color: var(--text-muted);
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.24);
 }
 
 .jnb-save-dot.dirty {
   color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.36);
 }
 
 .jnb-btn {

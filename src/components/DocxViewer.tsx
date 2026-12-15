@@ -441,8 +441,6 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
     }
   };
 
-  const totalPages = exactPages.length || 1;
-
   return (
     <div className="content-area" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg-main)' }}>
       {/* Clean Top Bar */}
@@ -623,12 +621,6 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
             dangerouslySetInnerHTML={{ __html: fallbackHtml }}
           />
         )}
-      </div>
-
-      {/* Minimal Status Bar */}
-      <div style={{ padding: '5px 14px', borderTop: '1px solid var(--border-color)', background: 'var(--bg-surface)', fontSize: '0.73rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span>{exactPages.length > 0 ? `Pages 1–${totalPages} of ${totalPages}` : file.name}</span>
-        <span style={{ color: 'var(--text-dim)' }}>{exactPages.length > 0 ? 'WordCraft Rust Renderer' : 'Browser Fallback'}</span>
       </div>
     </div>
   );

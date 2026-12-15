@@ -29,7 +29,11 @@ export function initMermaid() {
       startOnLoad: false,
       theme: 'dark',
       securityLevel: 'loose',
-      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      flowchart: { useMaxWidth: false, htmlLabels: true },
+      sequence: { useMaxWidth: false },
+      gantt: { useMaxWidth: false },
+      er: { useMaxWidth: false }
     });
     isInitialized = true;
   } catch (e) {

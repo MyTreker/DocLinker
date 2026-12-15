@@ -92,6 +92,24 @@ export function App() {
     };
   }, []);
 
+  // Keep UI chrome non-copyable and disable default browser context menu outside editable/document text
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const allowNativeMenu = Boolean(
+        target.closest(
+          'input, textarea, [contenteditable="true"], .cm-editor, .rendered-markdown, .craft-text-layer, .docx-rendered-content, .jnb-output'
+        )
+      );
+      if (!allowNativeMenu) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('contextmenu', handleContextMenu);
+    return () => document.removeEventListener('contextmenu', handleContextMenu);
+  }, []);
+
   // Flush pending debounced state saves to storage before window unload or visibility hide
   useEffect(() => {
     const handleUnloadFlush = () => {

@@ -53,6 +53,19 @@ deckcraft-ppt = { path = "vendor/deckcraft/crates/ppt" }
 deckcraft-render = { path = "vendor/deckcraft/crates/render" }
 drag = "2.1.1"
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Media",
+  "Foundation",
+  "Storage",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_WinRT",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+
 [patch."https://github.com/storytold/craft-libs"]
 craft-proof = { path = "vendor/craft-libs/crates/proof" }
 craft-font-store = { path = "vendor/craft-libs/crates/font-store" }

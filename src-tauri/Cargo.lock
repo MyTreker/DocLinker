@@ -3519,6 +3519,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "windows 0.62.2",
  "wordcraft-doc",
  "wordcraft-docx",
  "wordcraft-fonts",

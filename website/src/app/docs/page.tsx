@@ -85,10 +85,11 @@ export default function OpenSourceDocsPage() {
             <div className="feature-icon">
               <ShieldCheck size={18} />
             </div>
-            <h3>Local-First &amp; Open</h3>
+            <h3>MIT Licensed &amp; Local-First</h3>
             <p>
-              Zero telemetry, zero cloud sync lock-in, and full source available on GitHub for
-              community PRs.
+              Zero telemetry, zero cloud lock-in, MIT-licensed source, plus{' '}
+              <code>CONTRIBUTING.md</code>, <code>CODE_OF_CONDUCT.md</code>, and{' '}
+              <code>SECURITY.md</code>.
             </p>
           </div>
         </div>

@@ -7,7 +7,7 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 export default function SiteHeader({
   active = 'home',
 }: {
-  active?: 'home' | 'guide' | 'docs';
+  active?: 'home' | 'guide' | 'docs' | 'screenshots';
 }) {
   return (
     <header className="navbar">
@@ -33,7 +33,12 @@ export default function SiteHeader({
           <Link href="/docs" className={active === 'docs' ? 'nav-active' : undefined}>
             Open-Source Docs
           </Link>
-          <Link href="/#screenshots">Screenshots</Link>
+          <Link
+            href="/screenshots"
+            className={active === 'screenshots' ? 'nav-active' : undefined}
+          >
+            Screenshots
+          </Link>
           <a href="https://github.com/tott1o/noDir/releases" target="_blank" rel="noreferrer">
             Releases
           </a>

@@ -16,6 +16,7 @@ export default function SiteFooter() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
           <Link href="/guide">User Guide</Link>
           <Link href="/docs">Open-Source Docs</Link>
+          <Link href="/screenshots">Screenshots</Link>
           <a href="https://github.com/tott1o/noDir" target="_blank" rel="noreferrer">
             Repository
           </a>

@@ -285,16 +285,19 @@ export default function DocsSection() {
             <h4>Native Rust &amp; Tauri v2 Backend</h4>
             <ul>
               <li>
-                <strong>Document Engines</strong>: <code>hayro</code> (PDF high-DPI rendering,
-                text coordinates &amp; search), <code>wordcraft</code> (DOCX layout, rasterization
-                &amp; search), <code>deckcraft</code> (PPTX slide rendering &amp; text extraction),
-                and native Rust Excel/CSV parsers.
+                <strong>Document Engines</strong>: ArtCraft (<code>craft-libs</code>),{' '}
+                <code>hayro</code> (PDF high-DPI rendering, text coordinates &amp; search),{' '}
+                <code>wordcraft</code> (DOCX layout, rasterization &amp; search),{' '}
+                <code>deckcraft</code> (PPTX slide rendering &amp; text extraction), and{' '}
+                <code>craft-xlsx</code> / <code>craft-csv</code> spreadsheet parsers.
               </li>
               <li>
                 <strong>OS Integration</strong>: <code>drag</code> crate for native OS drag-out,{' '}
                 <code>notify</code> for live filesystem watching, Windows file associations with
-                custom file-type icons, single-file Explorer launch isolation, and a persistent
-                Python kernel bridge for <code>.ipynb</code> notebooks.
+                custom file-type icons, native Windows <code>SystemMediaTransportControls</code> (
+                <code>smtc.rs</code>) for Quick Settings audio/video branding, single-file Explorer
+                launch isolation, and a persistent Python kernel bridge for <code>.ipynb</code>{' '}
+                notebooks.
               </li>
             </ul>
           </div>
@@ -306,7 +309,7 @@ export default function DocsSection() {
             <p>The codebase is cleanly split between the React workspace UI and the Rust Tauri core.</p>
             <CodeBlock
               label="text"
-              code={`noDir/\n├── public/                 # Static assets & official noDir icons\n├── src/\n│   ├── components/         # Viewers (Markdown, Code, Jupyter, PDF, DOCX, PPTX, CSV/XLSX, YT, Audio, Graph)\n│   ├── utils/              # File system, metadata, state memory, pinch-zoom, parsers\n│   ├── App.tsx             # Main workspace, tabs, 2-pane split & global shortcuts\n│   └── index.css           # Theme variables & component styling\n├── src-tauri/\n│   ├── src/                # Rust backend commands & native document engines\n│   ├── icons/              # Tauri app & file-type icons\n│   ├── Cargo.toml\n│   └── tauri.conf.json\n├── website/                # Next.js showcase & open-source documentation site\n├── CONTRIBUTING.md\n├── RELEASE_NOTES.md\n└── README.md`}
+              code={`noDir/\n├── .github/\n│   ├── ISSUE_TEMPLATE/     # Bug report & feature request templates\n│   ├── PULL_REQUEST_TEMPLATE.md\n│   └── workflows/pages.yml # GitHub Pages static deployment\n├── public/                 # Static assets & official noDir icons\n├── src/\n│   ├── components/         # Viewers (Markdown, Code, Jupyter, PDF, DOCX, PPTX, CSV/XLSX, YT, Audio, Graph)\n│   ├── utils/              # File system, metadata, state memory, pinch-zoom, mermaidEngine, parsers\n│   ├── App.tsx             # Main workspace, tabs, 2-pane split & global shortcuts\n│   └── index.css           # Theme variables & component styling\n├── src-tauri/\n│   ├── src/                # Rust backend (lib.rs, smtc.rs, viewers.rs)\n│   ├── vendor/             # ArtCraft (craft-libs), WordCraft, DeckCraft crates\n│   ├── icons/              # Tauri app & file-type icons\n│   ├── Cargo.toml\n│   └── tauri.conf.json\n├── website/                # Next.js showcase, interactive guide & open-source docs\n├── CODE_OF_CONDUCT.md\n├── CONTRIBUTING.md\n├── LICENSE                 # MIT License\n├── RELEASE_NOTES.md\n├── SECURITY.md\n└── README.md`}
             />
           </div>
         )}
@@ -346,9 +349,16 @@ export default function DocsSection() {
                 with your OS version, reproduction steps, and screenshots if applicable.
               </li>
               <li>
-                See <code>CONTRIBUTING.md</code> for code style guidelines across TypeScript and Rust.
+                See <code>CONTRIBUTING.md</code>, <code>CODE_OF_CONDUCT.md</code>, and{' '}
+                <code>SECURITY.md</code> for contribution, community, and security guidelines.
               </li>
             </ul>
+
+            <h4>License</h4>
+            <p>
+              <strong>noDir</strong> is open-source software licensed under the{' '}
+              <strong>MIT License</strong> (see <code>LICENSE</code> in the repository root).
+            </p>
             <p style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Code2 size={15} style={{ color: 'var(--primary)' }} />
               <span>

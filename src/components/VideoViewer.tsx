@@ -21,6 +21,8 @@ import {
   SkipBack,
   SkipForward
 } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { FileItem } from '../types';
 import { getFileState, saveFileState, type FileState } from '../utils/stateMemory';
 import { isTauriRuntime, probeVideoCraft, type VideoInfoDto } from '../utils/craftViewers';
@@ -157,6 +159,99 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file, allFiles = [], i
     if (currentVideo.size < 1024 * 1024) return `${(currentVideo.size / 1024).toFixed(1)} KB`;
     return `${(currentVideo.size / (1024 * 1024)).toFixed(2)} MB`;
   }, [currentVideo.size]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const cleanTitle = currentVideo.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    try {
+      ms.metadata = new MediaMetadata({
+        title: cleanTitle,
+        artist: 'noDir',
+        album: 'noDir Video',
+        artwork: [{ src: `${window.location.origin}/nodirlogo.png`, sizes: '512x512', type: 'image/png' }],
+      });
+    } catch {}
+    try {
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {}
+  }, [currentVideo.name, isPlaying]);
+
+  const hasPlayedSmtcRef = useRef(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (isPlaying) {
+      hasPlayedSmtcRef.current = true;
+    }
+    if (!hasPlayedSmtcRef.current) return;
+    const cleanTitle = currentVideo.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    invoke('update_smtc_metadata', {
+      title: cleanTitle,
+      artist: 'noDir',
+      album: 'noDir Video',
+      isPlaying,
+      mediaType: 'video',
+    }).catch(() => {});
+  }, [currentVideo.name, isPlaying]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    return () => {
+      invoke('clear_smtc_metadata').catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    listen<string>('smtc-action', (event) => {
+      const act = event.payload;
+      if (act === 'play') {
+        videoRef.current?.play().catch(() => {});
+        setIsPlaying(true);
+      } else if (act === 'pause') {
+        videoRef.current?.pause();
+        setIsPlaying(false);
+      } else if (act === 'next' && playlistVideos.length > 1) {
+        goNextVideo();
+      } else if (act === 'prev' && playlistVideos.length > 1) {
+        goPrevVideo();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    }).catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [playlistVideos.length, goPrevVideo, goNextVideo]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeSet = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {}
+    };
+    safeSet('play', () => videoRef.current?.play().catch(() => {}));
+    safeSet('pause', () => videoRef.current?.pause());
+    safeSet('previoustrack', playlistVideos.length > 1 ? () => goPrevVideo() : null);
+    safeSet('nexttrack', playlistVideos.length > 1 ? () => goNextVideo() : null);
+    safeSet('seekto', (details) => {
+      if (videoRef.current && typeof details.seekTime === 'number') {
+        videoRef.current.currentTime = details.seekTime;
+        setCurrentTime(details.seekTime);
+      }
+    });
+    return () => {
+      safeSet('play', null);
+      safeSet('pause', null);
+      safeSet('previoustrack', null);
+      safeSet('nexttrack', null);
+      safeSet('seekto', null);
+    };
+  }, [playlistVideos.length, goPrevVideo, goNextVideo]);
 
   // Save video timestamp on unmount / tab switch
   useEffect(() => {

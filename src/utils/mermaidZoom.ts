@@ -51,6 +51,7 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
   // 1. Structure Viewport & SVG Container
   container.style.position = 'relative';
   container.style.overflow = 'hidden';
+  container.style.padding = '0';
   container.style.cursor = 'grab';
   container.style.userSelect = 'none';
   container.style.touchAction = 'none';
@@ -73,11 +74,12 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
     container.appendChild(viewport);
   }
 
-  // Ensure SVG maintains natural proportions
+  // Ensure SVG maintains natural proportions and never clips edge labels
   svg.style.maxWidth = 'none';
   svg.style.width = `${svgW}px`;
   svg.style.height = `${svgH}px`;
   svg.style.display = 'block';
+  svg.style.overflow = 'visible';
 
   // Diagram state initialization
   const state: DiagramState = {
@@ -105,6 +107,8 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
     const isMinimal = header.classList.contains('mermaid-minimal-actions');
     const zoomBadge = !isMinimal ? (header.querySelector('.mermaid-zoom-badge') as HTMLElement | null) : null;
 
+    let userAdjusted = false;
+
     const updateTransform = () => {
       if (!viewport) return;
       viewport.style.transform = `translate3d(${state.translateX}px, ${state.translateY}px, 0) scale(${state.scale})`;
@@ -114,17 +118,45 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
     const fitToView = () => {
       if (!container || !svg) return;
       const rect = container.getBoundingClientRect();
-      const bbox = svg.getBBox ? svg.getBBox() : { width: svg.clientWidth || 600, height: svg.clientHeight || 400 };
-      const svgW = svg.clientWidth || bbox.width || 600;
-      const svgH = svg.clientHeight || bbox.height || 400;
+      if (rect.width <= 0 || rect.height <= 0) return;
 
-      if (svgW > 0 && svgH > 0 && rect.width > 0 && rect.height > 0) {
-        const padding = 30;
-        const scaleX = (rect.width - padding * 2) / svgW;
-        const scaleY = (rect.height - padding * 2) / svgH;
-        state.scale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.3), 1.5);
-        state.translateX = (rect.width - svgW * state.scale) / 2;
-        state.translateY = (rect.height - svgH * state.scale) / 2;
+      let contentMinX = 0;
+      let contentMinY = 0;
+      let contentW = svgW;
+      let contentH = svgH;
+
+      try {
+        const vb = svg.viewBox?.baseVal;
+        const vbX = vb && vb.width > 0 ? vb.x : 0;
+        const vbY = vb && vb.height > 0 ? vb.y : 0;
+        const vbW = vb && vb.width > 0 ? vb.width : svgW;
+        const vbH = vb && vb.height > 0 ? vb.height : svgH;
+
+        const bbox = svg.getBBox ? svg.getBBox() : null;
+        if (bbox && bbox.width > 0 && bbox.height > 0) {
+          // Convert bbox coordinates relative to SVG element top-left (vbX, vbY)
+          const relX = bbox.x - vbX;
+          const relY = bbox.y - vbY;
+          const minX = Math.min(0, relX);
+          const minY = Math.min(0, relY);
+          const maxX = Math.max(vbW, relX + bbox.width);
+          const maxY = Math.max(vbH, relY + bbox.height);
+          contentMinX = minX;
+          contentMinY = minY;
+          contentW = maxX - minX;
+          contentH = maxY - minY;
+        }
+      } catch {}
+
+      if (contentW > 0 && contentH > 0) {
+        const padding = 20;
+        const availW = Math.max(rect.width - padding * 2, 40);
+        const availH = Math.max(rect.height - padding * 2, 40);
+        const scaleX = availW / contentW;
+        const scaleY = availH / contentH;
+        state.scale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.1), 1.35);
+        state.translateX = (rect.width - contentW * state.scale) / 2 - contentMinX * state.scale;
+        state.translateY = (rect.height - contentH * state.scale) / 2 - contentMinY * state.scale;
       } else {
         state.scale = 1;
         state.translateX = 0;
@@ -133,8 +165,17 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
       updateTransform();
     };
 
-    // Auto-fit initial view
+    // Auto-fit initial view and re-fit on container resize (e.g., split pane, font size, tab switch)
     requestAnimationFrame(fitToView);
+    setTimeout(() => {
+      if (!userAdjusted) fitToView();
+    }, 90);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        if (!userAdjusted) fitToView();
+      });
+      ro.observe(container);
+    }
 
     // Build compact icon-only toolbar buttons (Zoom Out, Fit, Zoom In, Copy, Fullscreen)
     actionsGroup.innerHTML = `
@@ -158,18 +199,21 @@ export function setupInteractiveMermaidCard(cardEl: HTMLElement, rawCode: string
     // Button event listeners
     actionsGroup.querySelector('.mermaid-btn-zoom-in')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      userAdjusted = true;
       state.scale = Math.min(state.scale * 1.25, 6.0);
       updateTransform();
     });
 
     actionsGroup.querySelector('.mermaid-btn-zoom-out')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.scale = Math.max(state.scale * 0.8, 0.15);
+      userAdjusted = true;
+      state.scale = Math.max(state.scale * 0.8, 0.1);
       updateTransform();
     });
 
     actionsGroup.querySelector('.mermaid-btn-fit')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      userAdjusted = false;
       fitToView();
     });
 

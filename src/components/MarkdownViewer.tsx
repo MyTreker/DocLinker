@@ -15,7 +15,9 @@ import {
   Redo2,
   Volume2,
   Search,
-  X
+  X,
+  Link2,
+  Unlink2
 } from 'lucide-react';
 import type { FileItem, ReadingSettings } from '../types';
 import { 
@@ -725,17 +727,32 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
           >
             <Edit3 size={12} /> Edit
           </button>
-
-          {activeMode === 'split' && (
-            <button
-              className={`mode-pill ${syncScroll ? 'active' : ''}`}
-              onClick={() => setSyncScroll((s) => !s)}
-              title="Toggle Synchronized Scrolling"
-            >
-              Sync
-            </button>
-          )}
         </div>
+
+        {activeMode === 'split' && (
+          <button
+            type="button"
+            className={`tool-btn ${syncScroll ? 'active' : ''}`}
+            onClick={() => setSyncScroll((s) => !s)}
+            title={syncScroll ? 'Scroll Sync: On (Click to disable)' : 'Scroll Sync: Off (Click to enable)'}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '4px 10px',
+              borderRadius: 6,
+              fontSize: '0.73rem',
+              fontWeight: 600,
+              border: '1px solid var(--border-color)',
+              background: syncScroll ? 'var(--bg-surface-elevated)' : 'transparent',
+              color: syncScroll ? 'var(--text-main)' : 'var(--text-dim)',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            {syncScroll ? <Link2 size={12} /> : <Unlink2 size={12} />}
+            <span>Sync</span>
+          </button>
+        )}
 
         <span className="toolbar-sep" />
 

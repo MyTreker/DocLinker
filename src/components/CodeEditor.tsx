@@ -980,7 +980,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
             onClick={handleManualSave}
             className={`save-status-pill ${isSaved ? 'saved' : 'pending'}`}
             title="Save File (Ctrl+S)"
-            style={{ cursor: 'pointer', border: 'none' }}
+            style={{ cursor: 'pointer' }}
           >
             {isSaved ? <Check size={13} /> : <Save size={13} />}
             <span>{isSaved ? 'Saved' : 'Save'}</span>

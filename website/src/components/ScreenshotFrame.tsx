@@ -47,17 +47,15 @@ export default function ScreenshotFrame({ spec }: { spec: ScreenshotSpec }) {
       {zoomed && !missing && (
         <div className="lightbox-backdrop" onClick={() => setZoomed(false)}>
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <div className="app-window-titlebar">
-              <span style={{ fontWeight: 600 }}>{spec.title}</span>
-              <button
-                type="button"
-                className="copy-btn"
-                onClick={() => setZoomed(false)}
-                aria-label="Close preview"
-              >
-                <X size={14} /> Close
-              </button>
-            </div>
+            <button
+              type="button"
+              className="lightbox-close-btn"
+              onClick={() => setZoomed(false)}
+              aria-label="Close preview"
+              title="Close"
+            >
+              <X size={16} />
+            </button>
             <img src={src} alt={spec.title} />
           </div>
         </div>

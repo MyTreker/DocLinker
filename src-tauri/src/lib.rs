@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+mod smtc;
 mod viewers;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1658,10 +1659,165 @@ fn transfer_tab_to_window(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn register_windows_app_identity() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegCreateKeyExW(
+            h_key: isize,
+            lp_sub_key: *const u16,
+            reserved: u32,
+            lp_class: *const u16,
+            dw_options: u32,
+            sam_desired: u32,
+            lp_security_attributes: *const std::ffi::c_void,
+            phk_result: *mut isize,
+            lpdw_disposition: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            h_key: isize,
+            lp_value_name: *const u16,
+            reserved: u32,
+            dw_type: u32,
+            lp_data: *const u8,
+            cb_data: u32,
+        ) -> i32;
+        fn RegCloseKey(h_key: isize) -> i32;
+    }
+
+    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_WRITE: u32 = 0x20006;
+    const REG_SZ: u32 = 1;
+
+    let existing_wv2_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    if !existing_wv2_args.contains("HardwareMediaKeyHandling") {
+        let updated = if existing_wv2_args.trim().is_empty() {
+            "--disable-features=HardwareMediaKeyHandling".to_string()
+        } else {
+            format!("{existing_wv2_args} --disable-features=HardwareMediaKeyHandling")
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", updated);
+    }
+
+    let app_id = to_wide("com.nodir.app");
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
+
+        let subkey = to_wide("Software\\Classes\\AppUserModelId\\com.nodir.app");
+        let mut hkey: isize = 0;
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            KEY_WRITE,
+            std::ptr::null(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            let name_key = to_wide("DisplayName");
+            let name_val = to_wide("noDir");
+            let _ = RegSetValueExW(
+                hkey,
+                name_key.as_ptr(),
+                0,
+                REG_SZ,
+                name_val.as_ptr() as *const u8,
+                (name_val.len() * 2) as u32,
+            );
+
+            if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+                let icon_dir = std::path::PathBuf::from(local_app_data).join("com.nodir.app");
+                let _ = std::fs::create_dir_all(&icon_dir);
+
+                let ico_file = icon_dir.join("nodir-icon.ico");
+                let ico_bytes: &[u8] = include_bytes!("../icons/icon.ico");
+                let needs_ico = std::fs::metadata(&ico_file)
+                    .map(|m| m.len() != ico_bytes.len() as u64)
+                    .unwrap_or(true);
+                if needs_ico {
+                    let _ = std::fs::write(&ico_file, ico_bytes);
+                }
+
+                let png_file = icon_dir.join("nodir-icon.png");
+                let png_bytes: &[u8] = include_bytes!("../icons/128x128.png");
+                let needs_png = std::fs::metadata(&png_file)
+                    .map(|m| m.len() != png_bytes.len() as u64)
+                    .unwrap_or(true);
+                if needs_png {
+                    let _ = std::fs::write(&png_file, png_bytes);
+                }
+
+                let icon_str = png_file.to_string_lossy().to_string();
+                let icon_key = to_wide("IconUri");
+                let icon_val = to_wide(&icon_str);
+                let _ = RegSetValueExW(
+                    hkey,
+                    icon_key.as_ptr(),
+                    0,
+                    REG_SZ,
+                    icon_val.as_ptr() as *const u8,
+                    (icon_val.len() * 2) as u32,
+                );
+
+                let bg_key = to_wide("IconBackgroundColor");
+                let bg_val = to_wide("0");
+                let _ = RegSetValueExW(
+                    hkey,
+                    bg_key.as_ptr(),
+                    0,
+                    REG_SZ,
+                    bg_val.as_ptr() as *const u8,
+                    (bg_val.len() * 2) as u32,
+                );
+            }
+
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
+
+#[tauri::command]
+fn update_smtc_metadata(
+    title: String,
+    artist: String,
+    album: String,
+    is_playing: bool,
+    media_type: String,
+) {
+    smtc::update_smtc(&title, &artist, &album, is_playing, &media_type);
+}
+
+#[tauri::command]
+fn clear_smtc_metadata() {
+    smtc::clear_smtc();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    register_windows_app_identity();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            smtc::init_smtc(app.handle());
+            Ok(())
+        })
         .manage(AppState::default())
         .manage(KernelState::default())
         .manage(viewers::PdfCache::default())
@@ -1714,6 +1870,8 @@ pub fn run() {
             viewers::get_pptx_slide_text,
             viewers::decode_image_craft,
             viewers::probe_video_craft,
+            update_smtc_metadata,
+            clear_smtc_metadata,
         ])
         .run(tauri::generate_context!())
         .expect("error while running noDir Tauri application");

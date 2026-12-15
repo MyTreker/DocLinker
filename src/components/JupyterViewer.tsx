@@ -333,8 +333,8 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
           </span>
           <span className="jnb-meta-pill">{codeCount} Code · {mdCount} MD</span>
           <span className={`jnb-save-dot ${isSaved ? 'saved' : 'dirty'}`} title={isSaved ? 'Saved' : 'Saving...'}>
-            {isSaved ? <Check size={11} /> : <Save size={11} />}
-            {isSaved ? 'Saved' : 'Unsaved'}
+            {isSaved ? <Check size={12} /> : <Save size={12} />}
+            <span>{isSaved ? 'Saved' : 'Save'}</span>
           </span>
         </div>
 

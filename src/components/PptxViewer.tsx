@@ -572,12 +572,6 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
         )}
       </div>
 
-      {/* Minimal Status Bar */}
-      <div style={{ padding: '5px 14px', borderTop: '1px solid var(--border-color)', background: 'var(--bg-surface)', fontSize: '0.73rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span>{totalSlides > 0 ? `Slides 1–${totalSlides} of ${totalSlides}` : file.name}</span>
-        <span style={{ color: 'var(--text-dim)' }}>{exactSlides.length > 0 ? 'DeckCraft Rust Renderer' : 'Browser Fallback'}</span>
-      </div>
-
       {/* Fullscreen Slideshow Overlay */}
       {isSlideshow && (
         <div

@@ -1,73 +1,83 @@
 <p align="center">
-  <img src="nodirlogo.png" alt="noDir Logo" width="140" />
+  <img src="nodirlogo.png" alt="noDir Logo" width="128" />
 </p>
 
 <h1 align="center">noDir</h1>
 
 <p align="center">
-  <strong>One local folder. Every file, native.</strong><br />
-  A fast, local-first desktop workspace for notes, code, Jupyter notebooks, PDFs, Office documents, media, and 2D knowledge graphs — built with <strong>Tauri v2</strong>, <strong>Rust</strong>, <strong>React</strong>, and <strong>TypeScript</strong>.
+  <strong>A fast, local-first desktop workspace and multi-format file viewer.</strong><br />
+  Open any folder on disk to read, edit, and organize Markdown notes, code, Jupyter notebooks, PDFs, Office documents, spreadsheets, media, and a 2D knowledge graph — built with <strong>Tauri v2</strong>, <strong>Rust</strong>, <strong>React</strong>, and <strong>TypeScript</strong>.
 </p>
 
 <p align="center">
-  <a href="https://tott1o.github.io/noDir/"><strong>Website</strong></a> ·
-  <a href="https://tott1o.github.io/noDir/guide/"><strong>User Guide</strong></a> ·
-  <a href="https://tott1o.github.io/noDir/docs/"><strong>Open-Source Docs</strong></a> ·
-  <a href="https://github.com/tott1o/noDir/releases/latest"><strong>Download v1.0.0 (Windows)</strong></a>
+  <a href="https://tott1o.github.io/noDir/">Website</a> ·
+  <a href="https://tott1o.github.io/noDir/guide/">User Guide</a> ·
+  <a href="https://tott1o.github.io/noDir/screenshots/">Screenshots</a> ·
+  <a href="https://tott1o.github.io/noDir/docs/">Docs</a> ·
+  <a href="https://github.com/tott1o/noDir/releases/latest">Releases</a>
 </p>
 
 <p align="center">
-  <img src="screenshots/dashboard-graph.png" alt="noDir 2D Vault Knowledge Graph" width="900" />
+  <img src="website/public/screenshots/dashboard-graph.png" alt="noDir Workspace and 2D Knowledge Graph" width="900" />
 </p>
 
 ---
 
-## Highlights
+## What is noDir?
 
-### Workspace & Windows Integration
-- **Zero-Lock Local Vaults**: Open any folder on disk with a unified 4-button sidebar toolbar (New File, visible `Name`/`Date`/`Type` Sort Order, Collapse/Expand Folders, and Vault Search), **Starred Notes**, and compact tree lines.
-- **Native OS Drag & Drop**: Drag files and folders out to Explorer, Desktop, VS Code, or browsers; drop external files onto any folder or the vault root with spring-loaded auto-expand and automatic restore on cancel.
-- **Windows File Explorer Integration**: Custom file-type icons for Markdown, PDF, Office, Spreadsheets, Notebooks, and Media. Opening a file from Explorer launches directly into a clean single-file window without disturbing your saved vault tabs, and automatically queues sibling images, audio, or video from the same subfolder.
-- **Multi-Window Tabs & 2-Pane Split**: Detach and drag tabs between windows like a browser, toggle 2-pane split screen (`Ctrl+\`), jump with `Ctrl+K` / `Ctrl+1..9`, zoom with 2-finger trackpad pinch, and customize 4 themes (`full-black`, `dark`, `sepia`, `light`) plus global UI scale (`75%`–`150%`).
+**noDir** turns any regular folder on your computer into a unified study and work environment without proprietary databases, cloud accounts, or file lock-in. Your files stay plain `.md`, `.pdf`, `.docx`, `.ipynb`, `.py`, and media files on disk.
 
-### Native Viewers & Built-in Tools
-- **Markdown, Smart Outline & Offline Read Aloud (`.md`, `.markdown`, `.txt`)**: Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams, saved font-size scaling with proportional column widening (`>17px`), active-section Outline TOC, and 100% offline Read Aloud (skipping TOC blocks and heading subtopic numbers).
-- **Native Rust PDF, Word, PowerPoint & Spreadsheets**:
-  - **PDF (`.pdf`)** via `hayro`: high-DPI zoom, drag-to-copy text selection, full-document search with highlights, and per-file page memory.
-  - **Word (`.docx`, `.doc`)** via `wordcraft`: crisp page rendering, selectable text, and in-document search.
-  - **PowerPoint (`.pptx`, `.ppt`, `.ppsx`, `.odp`)** via `deckcraft`: sharp slide rendering, selectable text, and Fullscreen Slideshow mode.
-  - **Excel & CSV (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv`)** via `craft-xlsx` / `craft-csv`: fast spreadsheet grid with cell inspection and CSV export.
-- **Code Editor, Terminal & Jupyter (`.ipynb`)**: CodeMirror 6 IDE for 15+ languages with an integrated shell terminal, plus local Python kernel execution for `.ipynb` cells, inline plots, and structured error cards.
-- **Media & YouTube Notes**: Spinning CD Audio Player with ID3/FLAC album art and `Up Next` subfolder queue, distraction-free fullscreen Video Player, Image/SVG viewers, and JSON `.yt` playlist study notes.
-- **2D Vault Graph & Summary**: Pre-settled radial knowledge graph with Large-Icon Folder Explorer (double-click any folder node) and a Summary Analytics dashboard (**File Types**, **Hub Notes**, **Folders**, **Storage**).
+It pairs a fast Markdown reader/editor (KaTeX math, Mermaid diagrams, Outline TOC, offline Read Aloud) with native Rust document engines, a CodeMirror 6 editor with an integrated terminal, a local Python Jupyter runner, media players, and a 2D link graph — all in a ~30 MB Windows desktop app.
+
+---
+
+## Features
+
+### Workspace & Navigation
+- **Zero-Lock Local Folders**: Open any directory directly from disk with vault search, sorting (`Name` / `Date` / `Type`), starred files, and native OS drag-and-drop.
+- **Multi-Window Tabs & Split View**: Detach tabs into separate windows, use 2-pane split screen (`Ctrl+\`), switch files with `Ctrl+K` or `Ctrl+1..9`, and zoom with trackpad pinch.
+- **Windows Integration**: Custom file-type icons in File Explorer, single-file launch (`Open with → noDir`) without overwriting saved vault tabs, and 4 themes (`full-black`, `dark`, `sepia`, `light`).
+
+### Notes & Documents
+- **Markdown (`.md`, `.markdown`) & Text (`.txt`, `.log`)**: Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams (with fullscreen pan/zoom modal), saved font scaling, live Outline TOC, and offline Read Aloud TTS.
+- **PDF (`.pdf`)**: Pure-Rust `hayro` renderer with high-DPI zoom, drag-to-copy text selection, full-document search highlights, and per-file page memory.
+- **Word (`.docx`, `.doc`) & PowerPoint (`.pptx`, `.ppt`, `.odp`)**: Native `wordcraft` and `deckcraft` renderers with selectable text, search, and Fullscreen Slideshow mode.
+- **Excel & CSV (`.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv`)**: Rust-parsed multi-sheet tables (`craft-xlsx`, `craft-csv`) with a cell inspector and CSV export.
+
+### Code, Notebooks & Media
+- **Code Editor & Terminal**: CodeMirror 6 syntax highlighting for 15+ languages with one-click execution and an integrated desktop shell terminal.
+- **Jupyter Notebooks (`.ipynb`)**: Persistent local Python kernel for running cells, viewing inline matplotlib plots, and rendering LaTeX equations.
+- **YouTube Notes (`.yt`, `.ytvd`, `.ytpy`)**: Save single lecture videos or playlists as local JSON files with auto-advance and playback speed control.
+- **Audio, Video & Images**: Minimal CD Audio Player (album art extraction, A–B loop, sleep timer, Windows media controls during playback), distraction-free Video Player, and zoomable Image/SVG viewer.
+- **2D Vault Graph & Summary**: Radial knowledge graph of folders and `[[wiki-links]]`, Large-Icon Folder Explorer, and storage/file-type analytics.
 
 ---
 
 ## Tech Stack
 
+- **Desktop Shell & Backend**: Tauri v2, Rust (`hayro`, `wordcraft-*`, `deckcraft-*`, `craft-*`, `notify`, `drag`)
 - **Frontend**: React, TypeScript, Vite, CodeMirror 6, KaTeX, Mermaid, Lucide Icons
-- **Desktop & Backend**: Tauri v2, Rust (`craft-*`, `wordcraft-*`, `deckcraft-*`, `hayro`, `drag`, `notify`)
-- **Website & Docs**: Next.js (static export deployed to GitHub Pages)
+- **Website**: Next.js static site in `website/`
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
-- **Node.js** (v18+) & **npm**
-- **Rust & Cargo** (stable toolchain)
-- **Windows Tauri v2 prerequisites**: Microsoft Edge WebView2 Runtime & MSVC C++ Build Tools
+- **Node.js** 18+ and **npm**
+- **Rust** stable toolchain (`cargo`)
+- **Windows**: Microsoft Edge WebView2 Runtime & MSVC C++ Build Tools
 
-### Install & Run
+### Run Locally
 
 ```bash
 # Install dependencies
 npm install
 
-# Run frontend only (Vite)
+# Run frontend only
 npm run dev
 
-# Run full Tauri desktop app
+# Run Tauri desktop app
 npm run tauri -- dev -- --no-default-features
 ```
 
@@ -78,15 +88,7 @@ npm run build
 npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 ```
 
-Installer output: `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`
-
-### Website & Docs (`website/`)
-
-```bash
-cd website
-npm install
-npm run dev
-```
+The installer is generated at `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`.
 
 ---
 
@@ -94,26 +96,23 @@ npm run dev
 
 ```text
 noDir/
-├── public/                 # Static assets & official noDir icons
-├── src/
-│   ├── components/         # Viewers (Markdown, Code, Jupyter, PDF, DOCX, PPTX, CSV/XLSX, YT, Audio, Graph)
-│   ├── utils/              # File system, metadata, state memory, pinch-zoom, parsers
-│   ├── App.tsx             # Main workspace, tabs, 2-pane split & global shortcuts
-│   └── index.css           # Theme variables & component styling
-├── src-tauri/
-│   ├── src/                # Rust backend commands & native document engines
-│   ├── vendor/             # ArtCraft, WordCraft, DeckCraft, and hayro crates
-│   ├── icons/              # Tauri app & file-type icons
-│   ├── Cargo.toml
-│   └── tauri.conf.json
-├── website/                # Next.js showcase, user guide, and open-source docs
+├── .github/            # Issue & PR templates
+├── public/             # App icons and static assets
+├── src/                # React + TypeScript UI and file viewers
+├── src-tauri/          # Rust backend, Tauri config, and native engines (vendor/)
+├── website/            # Next.js website, user guide, screenshots, and docs
+├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
+├── LICENSE             # MIT License
 ├── RELEASE_NOTES.md
+├── SECURITY.md
 └── README.md
 ```
 
 ---
 
-## Contributing & Releases
+## Contributing & License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request guidelines and [RELEASE_NOTES.md](RELEASE_NOTES.md) for v1.0.0 release details.
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
+
+Licensed under the [MIT License](LICENSE).

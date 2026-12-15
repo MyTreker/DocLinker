@@ -1,31 +1,142 @@
 import React from 'react';
 import Link from 'next/link';
-import {
-  BookOpen,
-  Code2,
-  Columns2,
-  Download,
-  FileSpreadsheet,
-  FolderSync,
-  Github,
-  Headphones,
-  Network,
-  Presentation,
-  TerminalSquare,
-} from 'lucide-react';
+import { BookOpen, Download } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
 import SiteFooter from '@/components/SiteFooter';
 import ScreenshotFrame, { type ScreenshotSpec } from '@/components/ScreenshotFrame';
-import HeroShowcase from '@/components/HeroShowcase';
+import HeroShowcase, { type HeroScreenshotSpec } from '@/components/HeroShowcase';
+import WorkflowDiagram from '@/components/WorkflowDiagram';
 import DocsSection from '@/components/DocsSection';
 
-const HERO_SCREENSHOT: ScreenshotSpec = {
-  id: 'hero',
-  filename: 'dashboard-graph.png',
-  title: 'noDir — 2D Vault Knowledge Graph & Workspace',
-  description:
-    'Interactive force-directed knowledge graph showing folders, notes, and cross-links across your entire local vault.',
-};
+const HERO_ITEMS: HeroScreenshotSpec[] = [
+  {
+    id: 'hero-md-katex',
+    filename: 'markdown-katex-math.png',
+    title: 'Markdown KaTeX Math & Textbook Notes',
+    description:
+      'Study AI-generated textbook notes with offline KaTeX equations, font scaling, Outline TOC, and Read Aloud.',
+    categories: ['markdown', 'vault'],
+  },
+  {
+    id: 'hero-md-mermaid',
+    filename: 'markdown-mermaid-diagram.png',
+    title: 'Interactive Mermaid Diagrams in Markdown',
+    description: 'Built-in Mermaid diagram cards with pan/zoom lightbox and offline rendering.',
+    categories: ['markdown'],
+  },
+  {
+    id: 'hero-md-table',
+    filename: 'markdown-table-preview.png',
+    title: 'Markdown Notes, Tables & Smart Outline',
+    description: 'Clean tables, saved font-size scaling, and live Outline navigation.',
+    categories: ['markdown'],
+  },
+  {
+    id: 'hero-md-code',
+    filename: 'markdown-preview-code.png',
+    title: 'Markdown Code Blocks & Syntax Highlighting',
+    description: 'Clean code blocks with 1-click copy and balanced reading typography.',
+    categories: ['markdown'],
+  },
+  {
+    id: 'hero-mermaid-modal',
+    filename: 'mermaid-fullscreen-modal.png',
+    title: 'Fullscreen Mermaid Diagram Lightbox',
+    description: 'Inspect complex diagrams in an interactive pan/zoom modal.',
+    categories: ['markdown'],
+  },
+  {
+    id: 'hero-code-terminal',
+    filename: 'code-editor-terminal.png',
+    title: 'CodeMirror 6 Editor & Integrated Terminal',
+    description: 'Run code examples with live syntax highlighting and an integrated shell terminal.',
+    categories: ['code'],
+  },
+  {
+    id: 'hero-jupyter-plot',
+    filename: 'jupyter-notebook-plot.png',
+    title: 'Working Jupyter Notebooks (.ipynb) & Plots',
+    description: 'Execute Python cells against a persistent local kernel with inline matplotlib plots.',
+    categories: ['code'],
+  },
+  {
+    id: 'hero-jupyter-code',
+    filename: 'jupyter-notebook-code.png',
+    title: 'Jupyter Code Cells & Equations',
+    description: 'Structured Python cells and LaTeX equations rendered cleanly inside .ipynb files.',
+    categories: ['code'],
+  },
+  {
+    id: 'hero-pdf-split',
+    filename: 'pdf-split-screen.png',
+    title: '2-Pane Split Screen — PDF & Markdown Notes',
+    description: 'Cross-check textbook PDFs right beside your Markdown notes.',
+    categories: ['docs', 'vault'],
+  },
+  {
+    id: 'hero-pdf-search',
+    filename: 'pdf-search-highlights.png',
+    title: 'Native Rust PDF Search & Text Selection',
+    description: 'High-DPI hayro rendering with drag-to-copy and highlighted search matches.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-docx',
+    filename: 'docx-search-selection.png',
+    title: 'Word (.docx) Viewer with Search & Selection',
+    description: 'Native wordcraft page layout with crisp zoom and text search.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-pptx',
+    filename: 'pptx-slide-viewer.png',
+    title: 'PowerPoint (.pptx) Viewer & Slideshow',
+    description: 'Native deckcraft slide renderer with selectable text and Fullscreen Slideshow.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-xlsx',
+    filename: 'xlsx-cell-inspector.png',
+    title: 'Excel & CSV GridCraft Rust Viewer',
+    description: 'Fast Rust-parsed .xlsx and .csv spreadsheet grid with cell inspector.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-youtube',
+    filename: 'youtube-playlist-viewer.png',
+    title: 'YouTube (.yt) Study Notes & Playlists',
+    description: 'Organize lecture videos and playlists with auto-advance and note-taking.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-audio',
+    filename: 'cd-audio-player.png',
+    title: 'CD Audio Player & Up Next Queue',
+    description: 'Spinning disc with album art extraction, A-B loop, and sleep timer.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-image',
+    filename: 'image-viewer.png',
+    title: 'Native Image & Media Viewer',
+    description: 'Zoomable image viewer with automatic subfolder navigation.',
+    categories: ['docs'],
+  },
+  {
+    id: 'hero-graph',
+    filename: 'dashboard-graph.png',
+    title: '2D Vault Knowledge Graph',
+    description: 'Visualize folders, textbooks, and [[wiki-links]] in a pre-settled 2D graph.',
+    categories: ['vault'],
+  },
+  {
+    id: 'hero-summary',
+    filename: 'dashboard-summary.png',
+    title: 'Executive Vault Summary & Folder Explorer',
+    description: 'File-type analytics, hub notes, storage breakdown, and large-icon folder browsing.',
+    categories: ['vault'],
+  },
+];
 
 const HERO_EXTRA_SCREENSHOTS: ScreenshotSpec[] = [
   {
@@ -60,10 +171,10 @@ const HERO_EXTRA_SCREENSHOTS: ScreenshotSpec[] = [
   },
   {
     id: 'hero-md-katex',
-    filename: 'markdown-katex-math.png',
-    title: 'Markdown KaTeX Math & Equations',
+    filename: 'dashboard-graph.png',
+    title: '2D Vault Knowledge Graph & Links',
     description:
-      'Offline inline and display KaTeX equations with saved font scaling, Outline TOC, and Read Aloud.',
+      'Visualize how your AI-generated Markdown notes, textbooks, and syllabus folders connect in a pre-settled 2D graph.',
   },
 ];
 
@@ -231,71 +342,76 @@ const GALLERY_SCREENSHOTS: ScreenshotSpec[] = [
   },
 ];
 
-const FEATURES = [
+const FILE_VIEWERS = [
   {
-    icon: <FolderSync size={19} />,
-    title: 'Open Directory & OS Drag-and-Drop',
-    description:
-      'Browse any local folder with a unified 4-button toolbar, visible sort order (Name/Date/Type), and native drag-and-drop in and out of Windows Explorer.',
-    exts: ['Drag In/Out', 'Spring Folders', 'Starred'],
+    logo: 'md.png',
+    title: 'Markdown Notes',
+    description: 'KaTeX math, Mermaid diagrams, Smart Outline & offline Read Aloud.',
+    exts: ['.md', '.markdown'],
   },
   {
-    icon: <BookOpen size={19} />,
-    title: 'Native PDF, Word & Excel Engines',
-    description:
-      'Built in Rust with hayro and wordcraft: high-DPI zoom, selectable/copyable text layers, full-document search with highlights, and interactive spreadsheet grids.',
-    exts: ['.pdf', '.docx', '.xlsx', '.csv'],
+    logo: 'txt.png',
+    title: 'Plain Text',
+    description: 'Fast, clean reading and editing for scratchpads and logs.',
+    exts: ['.txt', '.log'],
   },
   {
-    icon: <Presentation size={19} />,
-    title: 'PowerPoint & Fullscreen Slideshow',
-    description:
-      'Native deckcraft slide viewer with crisp slide rendering, selectable slide text, and a dedicated Fullscreen Slideshow presentation mode.',
-    exts: ['.pptx', '.ppt', '.ppsx', '.odp'],
+    logo: 'pdf.png',
+    title: 'PDF Textbooks',
+    description: 'Rust hayro engine with high-DPI zoom, search & drag-to-copy.',
+    exts: ['.pdf'],
   },
   {
-    icon: <Code2 size={19} />,
-    title: 'Markdown, CodeMirror & Terminal',
-    description:
-      'Preview/Split/Edit Markdown with KaTeX, Mermaid, Smart Outline TOC, saved font-size widening, and 100% offline Read Aloud (TTS) — plus CodeMirror 6 and an integrated terminal.',
-    exts: ['.md', 'Read Aloud', '.py', '.rs'],
+    logo: 'docs.png',
+    title: 'Word & PowerPoint',
+    description: 'Native wordcraft & deckcraft viewers with fullscreen slideshow.',
+    exts: ['.docx', '.doc', '.pptx', '.odp'],
   },
   {
-    icon: <TerminalSquare size={19} />,
-    title: 'Jupyter Notebooks (.ipynb)',
-    description:
-      'Run Python cells locally with a persistent kernel, dark-themed code blocks, inline outputs, and clean structured error cards.',
-    exts: ['.ipynb', 'Python Kernel', 'Outputs'],
+    logo: 'sheets.png',
+    title: 'Excel & CSV',
+    description: 'Rust-parsed multi-sheet grids with cell inspector & CSV export.',
+    exts: ['.xlsx', '.xls', '.ods', '.csv'],
   },
   {
-    icon: <Network size={19} />,
-    title: '2D Vault Graph, Summary & Explorer',
-    description:
-      'Explore folder hierarchy and [[wiki-links]] in a pre-settled 2D graph, inspect Summary analytics, and double-click any folder to browse files in a Large-Icon Explorer.',
-    exts: ['2D Graph', 'Summary', 'Large Icons'],
+    logo: 'code.png',
+    title: 'Code & Terminal',
+    description: 'CodeMirror 6 syntax themes with an integrated shell terminal.',
+    exts: ['.py', '.ts', '.rs', '.cpp', '.json'],
   },
   {
-    icon: <Headphones size={19} />,
-    title: 'CD Audio, Video & YouTube Notes',
-    description:
-      'Spinning CD player with ID3/FLAC cover extraction, distraction-free fullscreen Video Player, Image/SVG viewers, and JSON .yt playlist notes with auto-advance.',
-    exts: ['.mp3', '.mp4', '.yt', '.svg'],
+    logo: 'ipunb.png',
+    title: 'Jupyter Notebooks',
+    description: 'Persistent local Python kernel with inline matplotlib plots.',
+    exts: ['.ipynb'],
   },
   {
-    icon: <Columns2 size={19} />,
-    title: 'Multi-Window Tabs & 2-Pane Split',
-    description:
-      'Drag tabs across windows like a browser, toggle 2-pane split screen (Ctrl+\\), zoom with 2-finger trackpad pinch, and scale the entire UI from 75% to 150%.',
-    exts: ['2-Pane Split', 'Multi-Window', '4 Themes'],
+    logo: 'yt.png',
+    title: 'YouTube Notes',
+    description: 'Import single videos or playlists with auto-advance & study notes.',
+    exts: ['.yt', '.ytvd', '.ytpy'],
   },
   {
-    icon: <FileSpreadsheet size={19} />,
-    title: 'Windows Explorer Integration',
-    description:
-      'Custom Explorer file-type icons, instant single-file launch with auto-imported subfolder media, external "Open with" handoff, and zero interference with saved vault tabs.',
-    exts: ['Open With', 'Auto Media', 'NSIS Setup'],
+    logo: 'music.png',
+    title: 'CD Audio Player',
+    description: 'Spinning CD art, subfolder queue, A–B loop & sleep timer.',
+    exts: ['.mp3', '.flac', '.wav', '.m4a'],
+  },
+  {
+    logo: 'video.png',
+    title: 'Video Player',
+    description: 'Distraction-free local playback with subfolder playlisting.',
+    exts: ['.mp4', '.webm', '.mov', '.mkv'],
+  },
+  {
+    logo: 'image.png',
+    title: 'Images & SVG',
+    description: 'Pinch-to-zoom viewer with automatic folder gallery browsing.',
+    exts: ['.png', '.jpg', '.svg', '.webp'],
   },
 ];
+
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export default function HomePage() {
   return (
@@ -308,16 +424,17 @@ export default function HomePage() {
           <div className="hero-glow" />
           <div className="container">
             <div className="hero-content">
-              <div className="hero-kicker">v1.0.0 · Open-Source Desktop Workspace</div>
+              <div className="hero-kicker">v1.0.0 · Fast, Native Markdown Study Reader</div>
 
               <h1 className="hero-title">
-                One local folder.{' '}
-                <span className="hero-accent">Every file, native.</span>
+                The fast Markdown viewer{' '}
+                <span className="hero-accent">built for AI textbook notes.</span>
               </h1>
 
               <p className="hero-subtitle">
-                Notes, code, Jupyter notebooks, PDFs, Office docs, media, and a 2D vault graph —
-                fast, offline, and stored on your own disk.
+                Instant Markdown rendering with Mermaid diagrams, KaTeX math, Smart Outline, and
+                offline Read Aloud — plus live code execution, working Jupyter notebooks, YouTube
+                study notes, native PDF/Word/PPT/Excel viewers, and a 2D vault graph.
               </p>
 
               <div className="hero-cta">
@@ -339,21 +456,30 @@ export default function HomePage() {
               <div className="hero-meta">
                 <span>Windows 10 / 11</span>
                 <span>·</span>
-                <span>~29.7 MB Installer</span>
+                <span>~29.8 MB Installer</span>
                 <span>·</span>
                 <span>Tauri v2 + Rust</span>
               </div>
             </div>
 
-            <div className="hero-preview-wrap">
-              <HeroShowcase
-                items={[
-                  HERO_SCREENSHOT,
-                  ...GALLERY_SCREENSHOTS.filter((item) => item.id !== 'youtube'),
-                  ...HERO_EXTRA_SCREENSHOTS,
-                ]}
-              />
+            <HeroShowcase items={HERO_ITEMS} />
+          </div>
+        </section>
+
+        {/* AI Textbook Workflow */}
+        <section id="workflow" className="section">
+          <div className="container">
+            <div className="section-header">
+              <div className="section-kicker">The AI-Agent Study Workflow</div>
+              <h2 className="section-title">Turn textbooks and syllabi into living Markdown notes</h2>
+              <p className="section-desc">
+                Because noDir works directly on plain local folders with zero database lock-in, any
+                AI agent can read your reference textbooks and syllabus to write clean{' '}
+                <code>.md</code> study guides straight into your vault.
+              </p>
             </div>
+
+            <WorkflowDiagram />
           </div>
         </section>
 
@@ -361,18 +487,25 @@ export default function HomePage() {
         <section id="features" className="section">
           <div className="container">
             <div className="section-header">
-              <div className="section-kicker">Everything Built In</div>
-              <h2 className="section-title">One lightweight app for every file in your vault</h2>
+              <div className="section-kicker">Markdown Core + Reference Viewers</div>
+              <h2 className="section-title">A dedicated Markdown reader backed by every reference format</h2>
               <p className="section-desc">
-                Powered by native Rust document engines and a responsive React workspace so you never
-                have to juggle five separate apps while studying or building.
+                noDir centers on reading and refining your Markdown notes, with native Rust PDF,
+                Word, PowerPoint, spreadsheet, code, Jupyter, and media viewers built in as instant
+                reference support.
               </p>
             </div>
 
             <div className="feature-grid">
-              {FEATURES.map((f) => (
+              {FILE_VIEWERS.map((f) => (
                 <article key={f.title} className="feature-card">
-                  <div className="feature-icon">{f.icon}</div>
+                  <div className="feature-logo-wrap">
+                    <img
+                      src={`${basePath}/file-logos/${f.logo}`}
+                      alt={`${f.title} icon`}
+                      className="feature-logo-img"
+                    />
+                  </div>
                   <h3>{f.title}</h3>
                   <p>{f.description}</p>
                   <div className="ext-badges">
@@ -401,9 +534,15 @@ export default function HomePage() {
             </div>
 
             <div className="gallery-grid">
-              {[...GALLERY_SCREENSHOTS, ...HERO_EXTRA_SCREENSHOTS].map((spec) => (
+              {GALLERY_SCREENSHOTS.slice(0, 6).map((spec) => (
                 <ScreenshotFrame key={spec.id} spec={spec} />
               ))}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 28 }}>
+              <Link href="/screenshots" className="btn btn-secondary">
+                <span>View all screenshots</span>
+              </Link>
             </div>
           </div>
         </section>
