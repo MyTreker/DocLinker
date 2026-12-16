@@ -5,7 +5,6 @@ import {
   FileText, 
   BookOpen, 
   File, 
-  Code, 
   FileSpreadsheet, 
   Image as ImageIcon, 
   Video as VideoIcon, 
@@ -23,6 +22,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import type { FileItem, SplitLayoutMode } from '../types';
+import { CodeFileBadge } from './CodeFileBadge';
 import {
   findTargetWindowAtPoint,
   getOtherRegisteredWindows,
@@ -61,7 +61,7 @@ interface ContextMenuState {
 
 const ESTIMATED_TAB_WIDTH = 180;
 
-export const TabBar: React.FC<TabBarProps> = ({
+export const TabBar: React.FC<TabBarProps> = React.memo(({
   openTabs,
   activeFile,
   onSelectTab,
@@ -154,7 +154,7 @@ export const TabBar: React.FC<TabBarProps> = ({
     if (type === 'pdf' || ext === 'pdf') return <BookOpen size={14} style={{ color: '#fb7185' }} />;
     if (type === 'pptx' || ['pptx', 'ppt'].includes(ext)) return <File size={14} style={{ color: '#f97316' }} />;
     if (type === 'docx' || ['docx', 'doc'].includes(ext)) return <File size={14} style={{ color: '#38bdf8' }} />;
-    if (type === 'code') return <Code size={14} style={{ color: '#4ade80' }} />;
+    if (type === 'code') return <CodeFileBadge fileName={name || ''} extension={ext} size={14} />;
     if (type === 'csv' || type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes(ext)) return <FileSpreadsheet size={14} style={{ color: '#34d399' }} />;
     if (type === 'image' || ['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) return <ImageIcon size={14} style={{ color: '#f59e0b' }} />;
     if (type === 'video' || ['mp4', 'webm', 'mov'].includes(ext)) return <VideoIcon size={14} style={{ color: '#c084fc' }} />;
@@ -714,4 +714,4 @@ export const TabBar: React.FC<TabBarProps> = ({
       )}
     </div>
   );
-};
+});

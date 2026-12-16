@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { HeaderBar } from './components/HeaderBar';
 import { TabBar } from './components/TabBar';
@@ -66,6 +66,29 @@ export function App() {
   });
   const mruTabStackRef = useRef<string[]>([]);
   const recentlyClosedTabsRef = useRef<FileItem[]>([]);
+
+  // Keep only the active tab, pinned/audio tabs, and up to 8 MRU tabs mounted in the DOM
+  const MAX_MOUNTED_TABS = 8;
+  const mountedTabKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (activeFile) {
+      keys.add(activeFile.tabId || activeFile.id);
+    }
+    for (const k of mruTabStackRef.current) {
+      if (keys.size >= MAX_MOUNTED_TABS) break;
+      keys.add(k);
+    }
+    for (const t of openTabs) {
+      const k = t.tabId || t.id;
+      if (t.isPinned || t.type === 'audio') {
+        keys.add(k);
+      }
+      if (keys.size < MAX_MOUNTED_TABS) {
+        keys.add(k);
+      }
+    }
+    return keys;
+  }, [openTabs, activeFile]);
   const [viewMode, setViewMode] = useState<ViewMode>('dashboard');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
@@ -2075,13 +2098,17 @@ export function App() {
                   onCreateFolder={triggerOpenCreateFolderModal}
                   onToggleFavorite={handleToggleFavorite}
                   hideDotFolders={settings.hideDotFolders ?? true}
+                  isActive={!assignedFile || targetFileId === 'dashboard'}
                 />
               </div>
 
-              {/* Persistent mounted tabs in Single Screen mode */}
+              {/* LRU Windowed mounted tabs in Single Screen mode (caps DOM/canvas memory for large tab counts) */}
               {openTabs.map(tab => {
                 const tabKey = tab.tabId || tab.id;
                 const isTabActive = Boolean(targetFileId !== 'dashboard' && assignedFile && (assignedFile.tabId || assignedFile.id) === tabKey);
+                if (!isTabActive && !mountedTabKeys.has(tabKey)) {
+                  return null;
+                }
 
                 return (
                   <div

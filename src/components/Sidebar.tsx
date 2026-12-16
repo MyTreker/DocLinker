@@ -14,7 +14,6 @@ import {
   Image as ImageIcon,
   Video as VideoIcon,
   Music as MusicIcon,
-  Code as CodeIcon,
   FileSpreadsheet,
   X,
   FolderPlus,
@@ -36,6 +35,7 @@ import {
   ChevronsDownUp,
   Library
 } from 'lucide-react';
+import { CodeFileBadge } from './CodeFileBadge';
 import type { FileItem, MainDirectory } from '../types';
 import { getGlobalSession, saveGlobalSession } from '../utils/stateMemory';
 import { invoke } from '@tauri-apps/api/core';
@@ -66,7 +66,7 @@ interface SidebarProps {
   onRefreshVault?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   mainDir,
   activeFile,
   onSelectFile,
@@ -708,7 +708,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {file.type === 'image' && <ImageIcon size={13} className="file-icon icon-image" />}
           {file.type === 'video' && <VideoIcon size={13} className="file-icon icon-video" />}
           {(file.type === 'audio' || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma', 'weba'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase())) && <MusicIcon size={13} className="file-icon icon-audio" style={{ color: '#ec4899' }} />}
-          {file.type === 'code' && <CodeIcon size={13} className="file-icon icon-code" />}
+          {file.type === 'code' && <CodeFileBadge fileName={file.name} extension={file.extension} size={13} />}
           {(file.type === 'csv' || file.type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes((file.extension || file.name.split('.').pop() || '').toLowerCase())) && <FileSpreadsheet size={13} className="file-icon icon-csv" style={{ color: '#22c55e' }} />}
           {(file.type === 'ipynb' || (file.extension || '').toLowerCase() === 'ipynb' || file.name.toLowerCase().endsWith('.ipynb')) && <FileCode size={13} className="file-icon icon-ipynb" style={{ color: '#f97316' }} />}
           {file.type === 'yt' && <VideoIcon size={13} className="file-icon icon-yt" style={{ color: '#ef4444' }} />}
@@ -1563,4 +1563,4 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
     </aside>
   );
-};
+});

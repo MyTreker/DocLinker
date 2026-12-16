@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Code2,
   Copy,
@@ -22,6 +23,10 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Palette,
+  Trash2,
+  Maximize2,
+  Minimize2,
+  RotateCw,
 } from 'lucide-react';
 import { Compartment, EditorState } from '@codemirror/state';
 import {
@@ -90,6 +95,131 @@ interface TerminalEntry {
   durationMs: number;
 }
 
+const MAX_CODE_TERM_PREVIEW_CHARS = 16_000;
+
+interface CodeTerminalHistoryListProps {
+  history: TerminalEntry[];
+  ui: ReturnType<typeof getCodeThemeMeta>['ui'];
+  onRerun: (command: string) => void;
+}
+
+const CodeTerminalHistoryList: React.FC<CodeTerminalHistoryListProps> = React.memo(
+  ({ history, ui, onRerun }) => {
+    const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
+
+    return (
+      <>
+        {history.map((item) => {
+          const isExpanded = !!expandedIds[item.id];
+          const stdoutTruncated = !isExpanded && item.stdout.length > MAX_CODE_TERM_PREVIEW_CHARS;
+          const stderrTruncated = !isExpanded && item.stderr.length > MAX_CODE_TERM_PREVIEW_CHARS;
+          const visibleStdout = stdoutTruncated
+            ? `... (${(item.stdout.length - MAX_CODE_TERM_PREVIEW_CHARS).toLocaleString()} earlier chars hidden)\n` +
+              item.stdout.slice(-MAX_CODE_TERM_PREVIEW_CHARS)
+            : item.stdout;
+          const visibleStderr = stderrTruncated
+            ? `... (${(item.stderr.length - MAX_CODE_TERM_PREVIEW_CHARS).toLocaleString()} earlier chars hidden)\n` +
+              item.stderr.slice(-MAX_CODE_TERM_PREVIEW_CHARS)
+            : item.stderr;
+
+          return (
+            <div
+              key={item.id}
+              style={{
+                marginBottom: 10,
+                paddingBottom: 8,
+                borderBottom: `1px solid color-mix(in srgb, ${ui.border} 55%, transparent)`,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span style={{ color: ui.accent, fontWeight: 700 }}>❯</span>
+                  <span style={{ color: ui.textBright, fontWeight: 600, wordBreak: 'break-all' }}>{item.command}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <span
+                    style={{
+                      fontSize: '0.67rem',
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: item.exitCode === 0 ? 'rgba(74, 222, 128, 0.14)' : 'rgba(247, 84, 100, 0.16)',
+                      color: item.exitCode === 0 ? '#4ade80' : '#f75464',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {item.exitCode === 0 ? '✓ 0' : `✗ ${item.exitCode}`} · {item.durationMs}ms
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 20, height: 20 }}
+                    title="Re-run command"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRerun(item.command);
+                    }}
+                  >
+                    <RotateCw size={10} />
+                  </button>
+                </div>
+              </div>
+              {item.stdout && (
+                <pre
+                  style={{
+                    margin: '5px 0 0 14px',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    color: ui.textBright,
+                    userSelect: 'text',
+                    WebkitUserSelect: 'text',
+                  }}
+                >
+                  {visibleStdout}
+                </pre>
+              )}
+              {item.stderr && (
+                <pre
+                  style={{
+                    margin: '5px 0 0 14px',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    color: '#f75464',
+                    userSelect: 'text',
+                    WebkitUserSelect: 'text',
+                  }}
+                >
+                  {visibleStderr}
+                </pre>
+              )}
+              {(stdoutTruncated || stderrTruncated) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedIds((prev) => ({ ...prev, [item.id]: true }));
+                  }}
+                  style={{
+                    margin: '4px 0 0 14px',
+                    padding: '2px 8px',
+                    fontSize: '0.68rem',
+                    borderRadius: 6,
+                    border: `1px solid ${ui.border}`,
+                    background: 'transparent',
+                    color: ui.accent,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Show full output
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </>
+    );
+  }
+);
+
 const SYMBOL_BADGE: Record<CodeSymbol['kind'], { label: string; color: string }> = {
   class: { label: 'C', color: '#cf8e6d' },
   interface: { label: 'I', color: '#6aab73' },
@@ -100,7 +230,7 @@ const SYMBOL_BADGE: Record<CodeSymbol['kind'], { label: string; color: string }>
   const: { label: 'v', color: '#bcbec4' },
 };
 
-export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange }) => {
+export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onContentChange }) => {
   const [fontSize, setFontSize] = useState<number>(() => {
     try {
       const v = Number(localStorage.getItem('notestack_code_font_size'));
@@ -150,6 +280,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
   }, []);
   const [showStructure, setShowStructure] = useState<boolean>(false);
   const [bottomTab, setBottomTab] = useState<'none' | 'problems' | 'terminal'>('none');
+  const [bottomHeight, setBottomHeight] = useState<number>(() => {
+    try {
+      const saved = parseInt(localStorage.getItem('nodir_code_terminal_height_v1') || '220', 10);
+      if (Number.isFinite(saved)) return Math.max(110, Math.min(600, saved));
+    } catch {}
+    return 220;
+  });
+  const [isResizingBottom, setIsResizingBottom] = useState<boolean>(false);
   const [showGoToLine, setShowGoToLine] = useState<boolean>(false);
   const [goToLineInput, setGoToLineInput] = useState<string>('');
   const [showActions, setShowActions] = useState<boolean>(false);
@@ -163,6 +301,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
   const [termHistory, setTermHistory] = useState<TerminalEntry[]>([]);
   const [termCmdIdx, setTermCmdIdx] = useState<number>(-1);
   const [termCwd, setTermCwd] = useState<string | undefined>(undefined);
+  const [termSuggestions, setTermSuggestions] = useState<string[]>([]);
+  const [termSuggestionIdx, setTermSuggestionIdx] = useState<number>(-1);
+  const termSuggestionPrefixRef = useRef<string>('');
+  const [problemFilter, setProblemFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const [cursorInfo, setCursorInfo] = useState<{ line: number; col: number; selected: number }>({
     line: 1,
     col: 1,
@@ -183,9 +325,19 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
   const scrollTopRef = useRef<number>(0);
   const isApplyingExternalRef = useRef<boolean>(false);
   const isSavedRef = useRef<boolean>(true);
+  const showStructureRef = useRef<boolean>(showStructure);
+  showStructureRef.current = showStructure;
+  const bottomTabRef = useRef(bottomTab);
+  bottomTabRef.current = bottomTab;
   const lastSavedContentRef = useRef<string>(file.content || '');
   const onContentChangeRef = useRef(onContentChange);
   onContentChangeRef.current = onContentChange;
+
+  useEffect(() => {
+    if ((showStructure || bottomTab === 'problems') && viewRef.current) {
+      setCodeSnapshot(viewRef.current.state.doc.toString());
+    }
+  }, [showStructure, bottomTab]);
 
   const themeCompRef = useRef(new Compartment());
   const langCompRef = useRef(new Compartment());
@@ -199,7 +351,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
   const languageName = useMemo(() => getLanguageDisplayName(languageExt), [languageExt]);
   const themeMeta = useMemo(() => getCodeThemeMeta(themeId), [themeId]);
   const ui = themeMeta.ui;
-  const lineEnding = useMemo(() => ((file.content || '').includes('\r\n') ? 'CRLF' : 'LF'), [file.content]);
+  const lineEnding = useMemo(() => ((file.content || '').slice(0, 4096).includes('\r\n') ? 'CRLF' : 'LF'), [file.content]);
   const lineCount = docLines;
   const symbols = useMemo(
     () => (showStructure ? extractCodeSymbols(codeSnapshot) : []),
@@ -212,6 +364,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
 
   const errorCount = useMemo(() => diagnostics.filter((d) => d.severity === 'error').length, [diagnostics]);
   const warnCount = useMemo(() => diagnostics.filter((d) => d.severity === 'warning').length, [diagnostics]);
+  const infoCount = useMemo(() => diagnostics.filter((d) => d.severity === 'info').length, [diagnostics]);
+  const filteredDiagnostics = useMemo(
+    () => (problemFilter === 'all' ? diagnostics : diagnostics.filter((d) => d.severity === problemFilter)),
+    [diagnostics, problemFilter],
+  );
 
   const parentDir = useMemo(() => {
     if (!file.fullPath) return undefined;
@@ -222,6 +379,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
   useEffect(() => {
     setTermCwd(parentDir);
   }, [parentDir]);
+
+  useEffect(() => {
+    if (bottomTab === 'terminal') {
+      requestAnimationFrame(() => {
+        termInputRef.current?.focus();
+      });
+    }
+  }, [bottomTab]);
 
   useEffect(() => {
     if (termScrollRef.current) {
@@ -405,9 +570,101 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
         ]);
       } finally {
         setIsRunning(false);
+        requestAnimationFrame(() => {
+          termInputRef.current?.focus();
+        });
       }
     },
     [termCwd, parentDir],
+  );
+
+  const applyTerminalCompletion = useCallback(
+    (candidate: string) => {
+      const trimmedLeft = termCommand.replace(/\s+$/, '');
+      const lastSpaceIdx = termCommand.lastIndexOf(' ');
+      const prefixPart = lastSpaceIdx >= 0 ? termCommand.slice(0, lastSpaceIdx + 1) : '';
+      const formatted = candidate.includes(' ') ? `"${candidate}"` : candidate;
+      const nextVal = trimmedLeft === '' ? formatted : `${prefixPart}${formatted}`;
+      setTermCommand(nextVal);
+      setTermSuggestions([]);
+      setTermSuggestionIdx(-1);
+      requestAnimationFrame(() => termInputRef.current?.focus());
+    },
+    [termCommand],
+  );
+
+  const handleTerminalTabComplete = useCallback(
+    async (reverse = false) => {
+      if (termSuggestions.length > 0) {
+        const nextIdx =
+          termSuggestionIdx < 0
+            ? reverse
+              ? termSuggestions.length - 1
+              : 0
+            : reverse
+              ? (termSuggestionIdx - 1 + termSuggestions.length) % termSuggestions.length
+              : (termSuggestionIdx + 1) % termSuggestions.length;
+        const chosen = termSuggestions[nextIdx];
+        const formatted = chosen.includes(' ') ? `"${chosen}"` : chosen;
+        setTermCommand(`${termSuggestionPrefixRef.current}${formatted}`);
+        setTermSuggestionIdx(nextIdx);
+        return;
+      }
+
+      const lastSpaceIdx = termCommand.lastIndexOf(' ');
+      const prefixPart = lastSpaceIdx >= 0 ? termCommand.slice(0, lastSpaceIdx + 1) : '';
+      const token = lastSpaceIdx >= 0 ? termCommand.slice(lastSpaceIdx + 1) : termCommand;
+      const isFirstWord = lastSpaceIdx < 0;
+      const activeCwd = termCwd || parentDir;
+
+      const builtinCommands = [
+        'cd', 'pwd', 'ls', 'dir', 'clear', 'cls', 'python', 'node', 'npm', 'npx',
+        'cargo', 'rustc', 'git', 'gcc', 'g++', 'cat', 'echo', 'mkdir', 'rm',
+      ];
+
+      const candidates: string[] = [];
+      if (isFirstWord && token && !token.includes('/') && !token.includes('\\')) {
+        const lowerTok = token.toLowerCase();
+        candidates.push(...builtinCommands.filter((c) => c.startsWith(lowerTok)));
+      }
+
+      if (isTauriRuntime() && activeCwd) {
+        try {
+          const pathMatches = await invoke<string[]>('complete_terminal_path', {
+            cwd: activeCwd,
+            prefix: token,
+          });
+          for (const m of pathMatches) {
+            if (!candidates.includes(m)) candidates.push(m);
+          }
+        } catch {}
+      }
+
+      if (candidates.length === 0) {
+        setTermSuggestions([]);
+        setTermSuggestionIdx(-1);
+        return;
+      }
+
+      if (candidates.length === 1) {
+        const only = candidates[0];
+        const formatted = only.includes(' ') ? `"${only}"` : only;
+        setTermCommand(`${prefixPart}${formatted}`);
+        setTermSuggestions([]);
+        setTermSuggestionIdx(-1);
+        return;
+      }
+
+      const top = candidates.slice(0, 18);
+      termSuggestionPrefixRef.current = prefixPart;
+      const firstIdx = reverse ? top.length - 1 : 0;
+      const first = top[firstIdx];
+      const formatted = first.includes(' ') ? `"${first}"` : first;
+      setTermCommand(`${prefixPart}${formatted}`);
+      setTermSuggestions(top);
+      setTermSuggestionIdx(firstIdx);
+    },
+    [termCommand, termCwd, parentDir, termSuggestions, termSuggestionIdx],
   );
 
   const handleRunFile = useCallback(() => {
@@ -443,10 +700,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
     if (!host) return;
 
     const initialDoc = file.content || '';
+    const isLargeFile = initialDoc.length > 200_000;
     lastSavedContentRef.current = initialDoc;
     isSavedRef.current = true;
-    setCodeSnapshot(initialDoc);
-    setDocLines(initialDoc ? initialDoc.split('\n').length : 1);
+    if (showStructureRef.current || bottomTabRef.current === 'problems') {
+      setCodeSnapshot(initialDoc);
+    } else {
+      setCodeSnapshot('');
+    }
     setIsSaved(true);
     setCanUndo(false);
     setCanRedo(false);
@@ -462,7 +723,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
         const targetView = update.view;
         snapshotTimerRef.current = setTimeout(() => {
           const text = targetView.state.doc.toString();
-          setCodeSnapshot(text);
+          if (showStructureRef.current || bottomTabRef.current === 'problems') {
+            setCodeSnapshot(text);
+          }
           const same = text === lastSavedContentRef.current;
           isSavedRef.current = same;
           setIsSaved(same);
@@ -565,38 +828,35 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
-        foldGutter(),
-        lintGutter(),
+        ...(isLargeFile ? [] : [foldGutter(), lintGutter()]),
         history(),
         drawSelection(),
         rectangularSelection(),
         crosshairCursor(),
         indentOnInput(),
-        bracketMatching(),
-        closeBrackets(),
-        autocompletion(),
-        highlightSelectionMatches(),
+        ...(isLargeFile ? [] : [bracketMatching(), closeBrackets(), autocompletion(), highlightSelectionMatches()]),
         search({ top: true }),
         themeCompRef.current.of(createOpenIdeaTheme(fontSize, themeId)),
         langCompRef.current.of(getLanguageExtension(languageExt)),
-        lintCompRef.current.of(createOpenIdeaLinter(languageExt)),
+        lintCompRef.current.of(isLargeFile ? [] : createOpenIdeaLinter(languageExt)),
         wrapCompRef.current.of(wordWrap ? EditorView.lineWrapping : []),
         indentCompRef.current.of([
           EditorState.tabSize.of(tabSize),
           indentUnit.of(' '.repeat(tabSize)),
         ]),
         keymap.of([
-          ...closeBracketsKeymap,
+          ...(isLargeFile ? [] : closeBracketsKeymap),
           ...defaultKeymap,
           ...searchKeymap,
           ...historyKeymap,
-          ...foldKeymap,
-          ...completionKeymap,
+          ...(isLargeFile ? [] : foldKeymap),
+          ...(isLargeFile ? [] : completionKeymap),
         ]),
         customKeymap,
         updateListener,
       ],
     });
+    setDocLines(state.doc.lines);
 
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
@@ -1215,15 +1475,70 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
       {bottomTab !== 'none' && (
         <div
           style={{
-            height: 200,
+            height: bottomHeight,
+            minHeight: 110,
+            maxHeight: '75%',
             flexShrink: 0,
             background: ui.panel,
-            borderTop: `1px solid ${ui.border}`,
+            borderTop: `1px solid ${isResizingBottom ? ui.accent : ui.border}`,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
+            position: 'relative',
           }}
         >
+          {/* Vertical Resize Drag Handle */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            title="Drag to resize terminal (double-click to toggle size)"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY;
+              const startHeight = bottomHeight;
+              let latestHeight = startHeight;
+              setIsResizingBottom(true);
+              document.body.style.cursor = 'row-resize';
+
+              const onMouseMove = (moveEvent: MouseEvent) => {
+                const maxH = Math.max(240, Math.floor(window.innerHeight * 0.72));
+                latestHeight = Math.max(110, Math.min(maxH, startHeight + (startY - moveEvent.clientY)));
+                setBottomHeight(latestHeight);
+              };
+
+              const onMouseUp = () => {
+                setIsResizingBottom(false);
+                document.body.style.cursor = '';
+                window.removeEventListener('mousemove', onMouseMove);
+                window.removeEventListener('mouseup', onMouseUp);
+                try {
+                  localStorage.setItem('nodir_code_terminal_height_v1', String(latestHeight));
+                } catch {}
+              };
+
+              window.addEventListener('mousemove', onMouseMove);
+              window.addEventListener('mouseup', onMouseUp);
+            }}
+            onDoubleClick={() => {
+              const next = bottomHeight > 300 ? 220 : 380;
+              setBottomHeight(next);
+              try {
+                localStorage.setItem('nodir_code_terminal_height_v1', String(next));
+              } catch {}
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 6,
+              cursor: 'row-resize',
+              zIndex: 10,
+              background: isResizingBottom ? ui.accent : 'transparent',
+              opacity: isResizingBottom ? 0.55 : 1,
+              transition: 'background-color 0.12s ease',
+            }}
+          />
           <div
             style={{
               display: 'flex',
@@ -1250,96 +1565,277 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
                 style={bottomTab === 'terminal' ? { background: '#3574f0', color: '#fff' } : undefined}
               >
                 <Terminal size={12} />
-                <span>Run / Terminal</span>
+                <span>Terminal</span>
+              </button>
+              {bottomTab === 'terminal' && (
+                <span
+                  title={termCwd || parentDir || 'workspace'}
+                  style={{
+                    fontSize: '0.69rem',
+                    fontFamily: 'var(--font-mono)',
+                    color: ui.textMuted,
+                    padding: '2px 7px',
+                    borderRadius: 5,
+                    background: ui.bg,
+                    border: `1px solid ${ui.border}`,
+                    maxWidth: 220,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {(termCwd || parentDir || 'workspace').split(/[\\/]/).filter(Boolean).pop() || 'workspace'}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {bottomTab === 'terminal' && termHistory.length > 0 && (
+                <>
+                  <button
+                    className="btn-icon"
+                    style={{ width: 22, height: 22 }}
+                    title="Copy Terminal Output"
+                    onClick={() => {
+                      const text = termHistory
+                        .map((item) => `$ ${item.command}\n${item.stdout || ''}${item.stderr || ''}`.trimEnd())
+                        .join('\n\n');
+                      navigator.clipboard?.writeText(text).catch(() => {});
+                    }}
+                  >
+                    <Copy size={11} />
+                  </button>
+                  <button
+                    className="btn-icon"
+                    style={{ width: 22, height: 22 }}
+                    title="Clear Terminal (Ctrl+L)"
+                    onClick={() => setTermHistory([])}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </>
+              )}
+              <button
+                className="btn-icon"
+                style={{ width: 22, height: 22 }}
+                title={bottomHeight > 320 ? 'Restore Panel Size' : 'Maximize Panel'}
+                onClick={() => {
+                  const next = bottomHeight > 320 ? 220 : Math.max(360, Math.floor(window.innerHeight * 0.58));
+                  setBottomHeight(next);
+                  try {
+                    localStorage.setItem('nodir_code_terminal_height_v1', String(next));
+                  } catch {}
+                }}
+              >
+                {bottomHeight > 320 ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+              </button>
+              <button className="btn-icon" style={{ width: 22, height: 22 }} title="Close Panel" onClick={() => setBottomTab('none')}>
+                <X size={12} />
               </button>
             </div>
-            <button className="btn-icon" style={{ width: 20, height: 20 }} onClick={() => setBottomTab('none')}>
-              <X size={12} />
-            </button>
           </div>
 
           {bottomTab === 'problems' ? (
-            <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
-              {diagnostics.length === 0 ? (
-                <div style={{ padding: 14, fontSize: '0.76rem', color: '#6aab73' }}>
-                  No problems or TODOs detected in {file.name}.
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: ui.bg }}>
+              {diagnostics.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 12px',
+                    borderBottom: `1px solid ${ui.border}`,
+                    background: ui.surface,
+                    fontSize: '0.7rem',
+                  }}
+                >
+                  {(
+                    [
+                      { id: 'all', label: `All (${diagnostics.length})`, color: ui.textBright },
+                      { id: 'error', label: `Errors (${errorCount})`, color: '#f75464' },
+                      { id: 'warning', label: `Warnings (${warnCount})`, color: '#e5c07b' },
+                      { id: 'info', label: `Info (${infoCount})`, color: '#56a8f5' },
+                    ] as const
+                  ).map((pill) => {
+                    const active = problemFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setProblemFilter(pill.id)}
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          border: `1px solid ${active ? pill.color : ui.border}`,
+                          background: active ? `color-mix(in srgb, ${pill.color} 15%, transparent)` : 'transparent',
+                          color: active ? pill.color : ui.textMuted,
+                          fontSize: '0.69rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              ) : (
-                diagnostics.map((d, idx) => (
-                  <button
-                    key={`${d.line}-${d.col}-${idx}`}
-                    onClick={() => jumpToLine(d.line, d.col)}
+              )}
+              <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px' }}>
+                {filteredDiagnostics.length === 0 ? (
+                  <div
                     style={{
-                      width: '100%',
+                      padding: '16px 12px',
+                      fontSize: '0.77rem',
+                      color: diagnostics.length === 0 ? '#6aab73' : ui.textMuted,
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
-                      padding: '5px 12px',
-                      background: 'transparent',
-                      border: 'none',
-                      color: ui.textBright,
-                      cursor: 'pointer',
-                      fontSize: '0.76rem',
-                      textAlign: 'left',
                     }}
                   >
-                    {d.severity === 'error' ? (
-                      <AlertCircle size={13} style={{ color: '#f75464', flexShrink: 0 }} />
-                    ) : d.severity === 'warning' ? (
-                      <AlertTriangle size={13} style={{ color: '#e5c07b', flexShrink: 0 }} />
-                    ) : (
-                      <Info size={13} style={{ color: '#56a8f5', flexShrink: 0 }} />
-                    )}
-                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {d.message}
+                    <span>
+                      {diagnostics.length === 0
+                        ? `✓ No problems or TODOs detected in ${file.name}.`
+                        : `No ${problemFilter} items in ${file.name}.`}
                     </span>
-                    <span style={{ color: '#7a7e85', fontSize: '0.7rem' }}>
-                      Ln {d.line}, Col {d.col}
-                    </span>
-                  </button>
-                ))
-              )}
+                  </div>
+                ) : (
+                  filteredDiagnostics.map((d, idx) => (
+                    <button
+                      key={`${d.line}-${d.col}-${idx}`}
+                      onClick={() => jumpToLine(d.line, d.col)}
+                      className="minimal-menu-item"
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '6px 10px',
+                        borderRadius: 7,
+                        background: 'transparent',
+                        border: 'none',
+                        color: ui.textBright,
+                        cursor: 'pointer',
+                        fontSize: '0.76rem',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {d.severity === 'error' ? (
+                        <AlertCircle size={13} style={{ color: '#f75464', flexShrink: 0 }} />
+                      ) : d.severity === 'warning' ? (
+                        <AlertTriangle size={13} style={{ color: '#e5c07b', flexShrink: 0 }} />
+                      ) : (
+                        <Info size={13} style={{ color: '#56a8f5', flexShrink: 0 }} />
+                      )}
+                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {d.message}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          color: ui.textMuted,
+                          background: ui.surface,
+                          border: `1px solid ${ui.border}`,
+                          borderRadius: 5,
+                          padding: '1px 6px',
+                          fontSize: '0.68rem',
+                          flexShrink: 0,
+                        }}
+                      >
+                        Ln {d.line} : Col {d.col}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
             </div>
           ) : (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div
+              style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: ui.bg }}
+              onClick={() => {
+                if (!window.getSelection()?.toString()) {
+                  termInputRef.current?.focus();
+                }
+              }}
+            >
               <div
                 ref={termScrollRef}
                 style={{
                   flex: 1,
                   overflowY: 'auto',
-                  padding: '8px 12px',
+                  padding: '10px 14px',
                   fontFamily: "'JetBrains Mono', Consolas, monospace",
                   fontSize: '0.76rem',
-                  lineHeight: 1.45,
+                  lineHeight: 1.5,
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
                 }}
               >
                 {termHistory.length === 0 ? (
-                  <div style={{ color: '#7a7e85' }}>
-                    Working directory: {termCwd || parentDir || 'workspace'} — Press Run (Shift+F10) or enter a command below (supports cd, pwd, clear).
+                  <div style={{ color: ui.textMuted, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div>
+                      <span style={{ color: ui.accent, fontWeight: 700 }}>❯</span>{' '}
+                      Ready in <span style={{ color: ui.textBright }}>{termCwd || parentDir || 'workspace'}</span>
+                    </div>
+                    <div style={{ fontSize: '0.71rem', opacity: 0.8 }}>
+                      Press <strong>Shift+F10</strong> to run file, or type any shell command (<code>cd</code>, <code>pwd</code>, <code>clear</code>, <code>Ctrl+L</code>).
+                    </div>
                   </div>
                 ) : (
-                  termHistory.map((item) => (
-                    <div key={item.id} style={{ marginBottom: 10 }}>
-                      <div style={{ color: '#56a8f5', fontWeight: 600 }}>
-                        $ {item.command}{' '}
-                        <span style={{ color: item.exitCode === 0 ? '#6aab73' : '#f75464', fontWeight: 400 }}>
-                          (exit {item.exitCode}, {item.durationMs}ms)
-                        </span>
-                      </div>
-                      {item.stdout && (
-                        <pre style={{ margin: '2px 0 0 0', whiteSpace: 'pre-wrap', color: '#dfe1e5' }}>{item.stdout}</pre>
-                      )}
-                      {item.stderr && (
-                        <pre style={{ margin: '2px 0 0 0', whiteSpace: 'pre-wrap', color: '#f75464' }}>{item.stderr}</pre>
-                      )}
-                    </div>
-                  ))
+                  <CodeTerminalHistoryList
+                    history={termHistory}
+                    ui={ui}
+                    onRerun={executeCommand}
+                  />
                 )}
               </div>
+              {termSuggestions.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 12px',
+                    borderTop: `1px solid ${ui.border}`,
+                    background: ui.panel,
+                    overflowX: 'auto',
+                    scrollbarWidth: 'none',
+                  }}
+                >
+                  <span style={{ fontSize: '0.67rem', color: ui.textMuted, flexShrink: 0 }}>Tab:</span>
+                  {termSuggestions.map((cand, idx) => {
+                    const isSelected = idx === termSuggestionIdx;
+                    return (
+                      <button
+                        key={cand}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          applyTerminalCompletion(cand);
+                        }}
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: 5,
+                          border: `1px solid ${isSelected ? ui.accent : ui.border}`,
+                          background: isSelected ? `color-mix(in srgb, ${ui.accent} 20%, ${ui.surface})` : ui.surface,
+                          color: cand.endsWith('/') ? '#f59e0b' : ui.textBright,
+                          fontFamily: "'JetBrains Mono', Consolas, monospace",
+                          fontSize: '0.7rem',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {cand}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   const cmd = termCommand.trim();
+                  setTermSuggestions([]);
+                  setTermSuggestionIdx(-1);
                   if (cmd) {
                     setTermCommand('');
                     executeCommand(cmd);
@@ -1348,18 +1844,44 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 10px',
+                  gap: 8,
+                  padding: '6px 12px',
                   borderTop: `1px solid ${ui.border}`,
-                  background: ui.bg,
+                  background: ui.surface,
                 }}
               >
-                <span style={{ color: ui.accent, fontFamily: 'monospace', fontWeight: 700 }}>$</span>
+                <span style={{ color: ui.accent, fontFamily: "'JetBrains Mono', Consolas, monospace", fontWeight: 700, fontSize: '0.8rem' }}>
+                  ❯
+                </span>
                 <input
                   ref={termInputRef}
                   value={termCommand}
-                  onChange={(e) => setTermCommand(e.target.value)}
+                  onChange={(e) => {
+                    setTermCommand(e.target.value);
+                    if (termSuggestions.length > 0) {
+                      setTermSuggestions([]);
+                      setTermSuggestionIdx(-1);
+                    }
+                  }}
                   onKeyDown={(e) => {
+                    if (e.key === 'Tab') {
+                      e.preventDefault();
+                      handleTerminalTabComplete(e.shiftKey);
+                      return;
+                    }
+                    if (e.key === 'Escape' && termSuggestions.length > 0) {
+                      e.preventDefault();
+                      setTermSuggestions([]);
+                      setTermSuggestionIdx(-1);
+                      return;
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+                      e.preventDefault();
+                      setTermHistory([]);
+                      setTermSuggestions([]);
+                      setTermSuggestionIdx(-1);
+                      return;
+                    }
                     if (e.key === 'ArrowUp' && termHistory.length > 0) {
                       e.preventDefault();
                       const nextIdx = termCmdIdx < 0 ? termHistory.length - 1 : Math.max(0, termCmdIdx - 1);
@@ -1377,8 +1899,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
                       }
                     }
                   }}
-                  placeholder={`Run command in ${termCwd || parentDir || 'workspace'}...`}
-                  disabled={isRunning}
+                  placeholder={`Type a command (${(termCwd || parentDir || 'workspace').split(/[\\/]/).filter(Boolean).pop() || 'workspace'})...`}
+                  readOnly={isRunning}
                   style={{
                     flex: 1,
                     background: 'transparent',
@@ -1389,18 +1911,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
                     fontSize: '0.78rem',
                   }}
                 />
-                {termHistory.length > 0 && (
-                  <button
-                    type="button"
-                    className="tool-btn"
-                    onClick={() => setTermHistory([])}
-                    title="Clear Terminal"
-                  >
-                    Clear
-                  </button>
-                )}
-                <button type="submit" className="tool-btn" disabled={isRunning}>
-                  {isRunning ? 'Running...' : 'Exec'}
+                <button
+                  type="submit"
+                  className="tool-btn"
+                  disabled={isRunning || !termCommand.trim()}
+                  style={{
+                    background: isRunning ? 'rgba(56, 189, 248, 0.16)' : undefined,
+                    color: isRunning ? '#38bdf8' : undefined,
+                  }}
+                >
+                  {isRunning ? 'Running...' : 'Run'}
                 </button>
               </form>
             </div>
@@ -1467,4 +1987,4 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ file, onContentChange })
       </div>
     </div>
   );
-};
+});

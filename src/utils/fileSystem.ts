@@ -1,11 +1,17 @@
 import type { FileItem, FileType, MainDirectory, MainDirectorySummary } from '../types';
 import { EMPTY_MAIN_DIRECTORY } from './sampleData';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { CODE_EXTENSIONS, isSpecialCodeFileName } from './codeFileMeta';
 
 const IDB_VAULTS_KEY = 'notestack_saved_vault_handles';
 const IDB_ACTIVE_PATH_KEY = 'notestack_active_vault_path';
 
 export function getFileType(fileName: string): { type: FileType; extension: string } {
+  if (isSpecialCodeFileName(fileName)) {
+    const lower = fileName.toLowerCase();
+    const ext = lower.includes('.') ? lower.split('.').pop()! : lower;
+    return { type: 'code', extension: ext };
+  }
   const parts = fileName.split('.');
   if (parts.length === 1) return { type: 'other', extension: '' };
   const ext = parts.pop()!.toLowerCase();
@@ -32,10 +38,7 @@ export function getFileType(fileName: string): { type: FileType; extension: stri
     return { type: 'audio', extension: ext };
   } else if (['yt', 'ytvd', 'ytpy'].includes(ext)) {
     return { type: 'yt', extension: ext };
-  } else if ([
-    'py', 'c', 'cpp', 'cc', 'cxx', 'h', 'hpp', 'java', 'js', 'jsx', 'ts', 'tsx', 
-    'html', 'css', 'json', 'txt', 'rs', 'go', 'sh', 'bash', 'sql', 'xml', 'yaml', 'yml', 'ini', 'log'
-  ].includes(ext)) {
+  } else if (CODE_EXTENSIONS.has(ext)) {
     return { type: 'code', extension: ext };
   }
   return { type: 'other', extension: ext };

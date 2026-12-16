@@ -200,21 +200,141 @@ fn save_config(app: &AppHandle, saved_vaults: Option<Vec<VaultEntry>>, active_pa
     }
 }
 
-fn classify_file_type(ext: &str) -> &'static str {
+fn is_special_code_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "dockerfile"
+            | "makefile"
+            | "cmakelists.txt"
+            | "rakefile"
+            | "gemfile"
+            | "procfile"
+            | "license"
+            | "codeowners"
+            | ".gitignore"
+            | ".gitattributes"
+            | ".gitmodules"
+            | ".gitkeep"
+            | ".gitconfig"
+            | ".dockerignore"
+            | ".editorconfig"
+            | ".npmrc"
+            | ".nvmrc"
+            | ".eslintrc"
+            | ".prettierrc"
+            | ".browserslistrc"
+            | ".env"
+    ) || lower.starts_with(".env.")
+        || lower.starts_with(".eslintrc.")
+        || lower.starts_with(".prettierrc.")
+        || lower.starts_with("dockerfile.")
+}
+
+fn is_code_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "js" | "mjs"
+            | "cjs"
+            | "jsx"
+            | "ts"
+            | "mts"
+            | "cts"
+            | "tsx"
+            | "py"
+            | "pyw"
+            | "pyi"
+            | "c"
+            | "h"
+            | "cpp"
+            | "cc"
+            | "cxx"
+            | "hpp"
+            | "hh"
+            | "hxx"
+            | "rs"
+            | "go"
+            | "java"
+            | "kt"
+            | "kts"
+            | "cs"
+            | "swift"
+            | "dart"
+            | "zig"
+            | "rb"
+            | "php"
+            | "lua"
+            | "r"
+            | "scala"
+            | "pl"
+            | "html"
+            | "htm"
+            | "css"
+            | "scss"
+            | "sass"
+            | "less"
+            | "vue"
+            | "svelte"
+            | "astro"
+            | "json"
+            | "jsonc"
+            | "json5"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "xml"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "env"
+            | "properties"
+            | "lock"
+            | "sql"
+            | "graphql"
+            | "gql"
+            | "prisma"
+            | "proto"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "ps1"
+            | "bat"
+            | "cmd"
+            | "log"
+            | "tex"
+            | "bib"
+            | "gitignore"
+            | "gitattributes"
+            | "gitmodules"
+            | "gitkeep"
+            | "gitconfig"
+            | "dockerignore"
+            | "editorconfig"
+            | "npmrc"
+            | "nvmrc"
+            | "eslintrc"
+            | "prettierrc"
+            | "browserslistrc"
+    )
+}
+
+fn classify_file_type(ext: &str, name: &str) -> &'static str {
+    if is_special_code_filename(name) {
+        return "code";
+    }
     match ext {
         "md" | "markdown" | "txt" => "md",
         "pdf" => "pdf",
         "docx" | "doc" => "docx",
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => "xlsx",
         "pptx" | "ppt" | "ppsx" | "pps" | "pptm" | "potx" | "pot" | "potm" | "odp" => "pptx",
-        "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" => "image",
-        "mp4" | "webm" | "ogv" | "mov" | "mkv" => "video",
+        "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "bmp" | "ico" => "image",
+        "mp4" | "webm" | "ogv" | "mov" | "mkv" | "avi" => "video",
         "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" | "opus" | "wma" | "weba" => "audio",
         "yt" | "ytvd" | "ytpy" => "yt",
         "csv" => "csv",
         "ipynb" => "ipynb",
-        "js" | "ts" | "py" | "java" | "cpp" | "c" | "html" | "css" | "json" | "rs" | "go" | "sh"
-        | "sql" | "xml" | "yaml" => "code",
+        _ if is_code_ext(ext) => "code",
         _ => "other",
     }
 }
@@ -222,35 +342,17 @@ fn classify_file_type(ext: &str) -> &'static str {
 fn is_watched_text_ext(ext: &str) -> bool {
     matches!(
         ext,
-        "md" | "markdown"
-            | "txt"
-            | "log"
-            | "json"
-            | "js"
-            | "jsx"
-            | "ts"
-            | "tsx"
-            | "py"
-            | "ipynb"
-            | "rs"
-            | "java"
-            | "c"
-            | "cpp"
-            | "h"
-            | "hpp"
-            | "css"
-            | "html"
-            | "xml"
-            | "yaml"
-            | "yml"
-            | "toml"
-            | "sql"
-            | "sh"
-            | "csv"
-            | "tsv"
-            | "yt"
-            | "ytvd"
-            | "ytpy"
+        "md" | "markdown" | "txt" | "ipynb" | "csv" | "tsv" | "yt" | "ytvd" | "ytpy"
+    ) || is_code_ext(ext)
+}
+
+const MAX_SCAN_ENTRIES: usize = 25_000;
+const MAX_SCAN_DEPTH: usize = 16;
+
+fn should_ignore_scan_dir(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        ".git" | "node_modules" | "target" | "__pycache__"
     )
 }
 
@@ -259,8 +361,23 @@ fn scan_directory_recursively(
     module_name: &str,
     current_rel_path: &str,
 ) -> (Vec<String>, Vec<FileItem>) {
+    let mut count = 0usize;
+    scan_directory_recursively_bounded(dir_path, module_name, current_rel_path, 0, &mut count)
+}
+
+fn scan_directory_recursively_bounded(
+    dir_path: &Path,
+    module_name: &str,
+    current_rel_path: &str,
+    depth: usize,
+    total_count: &mut usize,
+) -> (Vec<String>, Vec<FileItem>) {
     let mut sub_dirs = Vec::new();
     let mut files = Vec::new();
+
+    if depth > MAX_SCAN_DEPTH || *total_count >= MAX_SCAN_ENTRIES {
+        return (sub_dirs, files);
+    }
 
     let entries = match fs::read_dir(dir_path) {
         Ok(e) => e,
@@ -268,6 +385,9 @@ fn scan_directory_recursively(
     };
 
     for entry in entries.flatten() {
+        if depth > 0 && *total_count >= MAX_SCAN_ENTRIES {
+            break;
+        }
         let name = entry.file_name().to_string_lossy().to_string();
         let full_path = entry.path();
         let rel_path = if current_rel_path.is_empty() {
@@ -281,9 +401,18 @@ fn scan_directory_recursively(
         };
 
         if file_type.is_dir() {
+            if should_ignore_scan_dir(&name) {
+                continue;
+            }
+            *total_count += 1;
             sub_dirs.push(name.clone());
-            let (child_sub_dirs, child_files) =
-                scan_directory_recursively(&full_path, &name, &rel_path);
+            let (child_sub_dirs, child_files) = scan_directory_recursively_bounded(
+                &full_path,
+                &name,
+                &rel_path,
+                depth + 1,
+                total_count,
+            );
             sub_dirs.extend(child_sub_dirs);
 
             files.push(FileItem {
@@ -301,11 +430,12 @@ fn scan_directory_recursively(
                 content: None,
             });
         } else if file_type.is_file() {
+            *total_count += 1;
             let ext = full_path
                 .extension()
                 .map(|e| e.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            let classified = classify_file_type(&ext).to_string();
+            let classified = classify_file_type(&ext, &name).to_string();
             let meta = fs::metadata(&full_path).ok();
             let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
             let last_modified = meta
@@ -347,13 +477,12 @@ fn should_ignore_watch_path(root: &Path, path: &Path) -> bool {
         return false;
     };
     let rel_str = rel.to_string_lossy();
-    if rel_str.contains(".git") || rel_str.ends_with('~') {
+    if rel_str.ends_with('~') {
         return true;
     }
     rel.components().any(|c| {
-        c.as_os_str()
-            .to_string_lossy()
-            .starts_with('.')
+        let part = c.as_os_str().to_string_lossy();
+        should_ignore_scan_dir(&part)
     })
 }
 
@@ -543,25 +672,37 @@ fn unique_dest_path(target_dir: &Path, file_name: &str, source_path: Option<&Pat
 }
 
 #[tauri::command]
-fn open_directory_dialog(
+async fn open_directory_dialog(
     app: AppHandle,
-    state: State<AppState>,
-) -> Option<DirectoryScanResponse> {
+    state: State<'_, AppState>,
+) -> Result<Option<DirectoryScanResponse>, String> {
     let picked = app
         .dialog()
         .file()
         .set_title("Select Main Collection Directory for noDir")
-        .blocking_pick_folder()?;
+        .blocking_pick_folder();
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
 
-    let dir_path = picked.into_path().ok()?;
+    let Ok(dir_path) = picked.into_path() else {
+        return Ok(None);
+    };
     let dir_path_str = dir_path.to_string_lossy().to_string();
     let dir_name = dir_path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| dir_path_str.clone());
 
+    let scan_path = dir_path.clone();
+    let scan_name = dir_name.clone();
+    let (sub_dirs, files) = tauri::async_runtime::spawn_blocking(move || {
+        scan_directory_recursively(&scan_path, &scan_name, "")
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
     let mut cfg = get_saved_config(&app);
-    let (sub_dirs, files) = scan_directory_recursively(&dir_path, &dir_name, "");
 
     let entry = VaultEntry {
         name: dir_name.clone(),
@@ -583,44 +724,52 @@ fn open_directory_dialog(
     );
     setup_vault_watcher(&app, &state, &dir_path);
 
-    Some(DirectoryScanResponse {
+    Ok(Some(DirectoryScanResponse {
         name: dir_name,
         path: dir_path_str,
         sub_directories: sub_dirs,
         files,
         all_vaults: cfg.saved_vaults,
-    })
+    }))
 }
 
 #[tauri::command]
-fn scan_directory(
+async fn scan_directory(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     dir_path: String,
     persist: Option<bool>,
-) -> Option<DirectoryScanResponse> {
+) -> Result<Option<DirectoryScanResponse>, String> {
     let path = PathBuf::from(&dir_path);
     if dir_path.is_empty() || !path.exists() {
-        return None;
+        return Ok(None);
     }
     let dir_name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| dir_path.clone());
-    let (sub_dirs, files) = scan_directory_recursively(&path, &dir_name, "");
+
+    let scan_path = path.clone();
+    let scan_name = dir_name.clone();
+    let (sub_dirs, files) = tauri::async_runtime::spawn_blocking(move || {
+        scan_directory_recursively(&scan_path, &scan_name, "")
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
     let cfg = get_saved_config(&app);
     if persist.unwrap_or(true) {
         save_config(&app, None, Some(Some(dir_path.clone())));
         setup_vault_watcher(&app, &state, &path);
     }
 
-    Some(DirectoryScanResponse {
+    Ok(Some(DirectoryScanResponse {
         name: dir_name,
         path: dir_path,
         sub_directories: sub_dirs,
         files,
         all_vaults: cfg.saved_vaults,
-    })
+    }))
 }
 
 #[tauri::command]
@@ -751,7 +900,7 @@ fn create_new_file(
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let file_type = classify_file_type(&ext).to_string();
+    let file_type = classify_file_type(&ext, &file_name).to_string();
 
     Some(FileItem {
         id: format!("file-{}", rel_path),
@@ -793,7 +942,10 @@ fn create_new_folder(parent_path: String, folder_name: String) -> Option<FileIte
 }
 
 #[tauri::command]
-fn get_saved_directory(app: AppHandle, state: State<AppState>) -> SavedDirectoryResponse {
+async fn get_saved_directory(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SavedDirectoryResponse, String> {
     let cfg = get_saved_config(&app);
     let vaults = cfg.saved_vaults;
     let mut current = None;
@@ -805,7 +957,13 @@ fn get_saved_directory(app: AppHandle, state: State<AppState>) -> SavedDirectory
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| active.clone());
-            let (sub_dirs, files) = scan_directory_recursively(&active_pb, &dir_name, "");
+            let scan_pb = active_pb.clone();
+            let scan_name = dir_name.clone();
+            let (sub_dirs, files) = tauri::async_runtime::spawn_blocking(move || {
+                scan_directory_recursively(&scan_pb, &scan_name, "")
+            })
+            .await
+            .map_err(|e| e.to_string())?;
             setup_vault_watcher(&app, &state, &active_pb);
             current = Some(DirectoryScanResponse {
                 name: dir_name,
@@ -821,8 +979,13 @@ fn get_saved_directory(app: AppHandle, state: State<AppState>) -> SavedDirectory
         if let Some(first) = vaults.first() {
             let first_pb = PathBuf::from(&first.path);
             if first_pb.exists() {
-                let (sub_dirs, files) =
-                    scan_directory_recursively(&first_pb, &first.name, "");
+                let scan_pb = first_pb.clone();
+                let scan_name = first.name.clone();
+                let (sub_dirs, files) = tauri::async_runtime::spawn_blocking(move || {
+                    scan_directory_recursively(&scan_pb, &scan_name, "")
+                })
+                .await
+                .map_err(|e| e.to_string())?;
                 setup_vault_watcher(&app, &state, &first_pb);
                 current = Some(DirectoryScanResponse {
                     name: first.name.clone(),
@@ -835,10 +998,10 @@ fn get_saved_directory(app: AppHandle, state: State<AppState>) -> SavedDirectory
         }
     }
 
-    SavedDirectoryResponse {
+    Ok(SavedDirectoryResponse {
         current,
         all_vaults: vaults,
-    }
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -1081,30 +1244,144 @@ pub struct IdeCommandResult {
     pub duration_ms: u64,
 }
 
+fn normalize_terminal_cwd(dir: &str) -> PathBuf {
+    let trimmed = dir.trim();
+    #[cfg(target_os = "windows")]
+    {
+        let bytes = trimmed.as_bytes();
+        if bytes.len() >= 2 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() {
+            if bytes.len() == 2 || bytes[2] == b'/' {
+                let drive = (bytes[1] as char).to_ascii_uppercase();
+                let rest = if bytes.len() > 2 { &trimmed[2..] } else { "/" };
+                return PathBuf::from(format!("{drive}:{}", rest.replace('/', "\\")));
+            }
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
 #[tauri::command]
-async fn run_ide_command(command: String, cwd: Option<String>) -> Result<IdeCommandResult, String> {
+fn complete_terminal_path(cwd: Option<String>, prefix: String) -> Vec<String> {
+    let Some(base) = cwd
+        .as_deref()
+        .filter(|d| !d.trim().is_empty())
+        .map(normalize_terminal_cwd)
+        .filter(|p| p.is_dir())
+    else {
+        return Vec::new();
+    };
+
+    let cleaned = prefix.trim_start_matches(['"', '\'']).replace('\\', "/");
+    let (dir_part, name_prefix) = match cleaned.rfind('/') {
+        Some(idx) => (&cleaned[..=idx], &cleaned[idx + 1..]),
+        None => ("", cleaned.as_str()),
+    };
+
+    let search_dir = if dir_part.is_empty() {
+        base
+    } else {
+        base.join(dir_part)
+    };
+    if !search_dir.is_dir() {
+        return Vec::new();
+    }
+
+    let lower_prefix = name_prefix.to_ascii_lowercase();
+    let mut matches: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&search_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.to_ascii_lowercase().starts_with(&lower_prefix) {
+                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                let mut candidate = format!("{dir_part}{name}");
+                if is_dir {
+                    candidate.push('/');
+                }
+                matches.push(candidate);
+                if matches.len() >= 40 {
+                    break;
+                }
+            }
+        }
+    }
+    matches.sort_by(|a, b| a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()));
+    matches
+}
+
+fn truncate_terminal_stream(bytes: &[u8]) -> String {
+    const MAX_BYTES: usize = 128 * 1024;
+    if bytes.len() <= MAX_BYTES {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let slice = &bytes[bytes.len() - MAX_BYTES..];
+    let tail = String::from_utf8_lossy(slice);
+    format!(
+        "... [output truncated to last 128 KB of {} KB]\n{}",
+        bytes.len() / 1024,
+        tail
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn cached_git_bash_path() -> Option<&'static str> {
+    use std::sync::OnceLock;
+    static BASH_PATH: OnceLock<Option<&'static str>> = OnceLock::new();
+    *BASH_PATH.get_or_init(|| {
+        [
+            "C:\\Program Files\\Git\\bin\\bash.exe",
+            "C:\\Program Files\\Git\\usr\\bin\\bash.exe",
+            "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
+        ]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+    })
+}
+
+#[tauri::command]
+async fn run_ide_command(
+    command: String,
+    cwd: Option<String>,
+    shell: Option<String>,
+) -> Result<IdeCommandResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let start = Instant::now();
+        let use_bash = matches!(shell.as_deref(), Some("bash"));
+
         #[cfg(target_os = "windows")]
         let mut cmd = {
             use std::os::windows::process::CommandExt;
-            let mut c = std::process::Command::new("cmd");
-            c.raw_arg(format!("/C {command}"));
+            let bash_path = if use_bash { cached_git_bash_path() } else { None };
+
+            let mut c = if let Some(bash) = bash_path {
+                let mut b = std::process::Command::new(bash);
+                b.env("CHERE_INVOKING", "1");
+                b.args(["-c", &command]);
+                b
+            } else if use_bash {
+                let mut b = std::process::Command::new("bash");
+                b.args(["-c", &command]);
+                b
+            } else {
+                let mut w = std::process::Command::new("cmd");
+                w.raw_arg(format!("/C {command}"));
+                w
+            };
             c.creation_flags(0x08000000); // CREATE_NO_WINDOW
             c
         };
         #[cfg(not(target_os = "windows"))]
         let mut cmd = {
-            let mut c = std::process::Command::new("sh");
+            let mut c = std::process::Command::new(if use_bash { "bash" } else { "sh" });
             c.args(["-c", &command]);
             c
         };
 
         if let Some(dir) = cwd.as_deref().filter(|d| !d.trim().is_empty()) {
-            let p = Path::new(dir);
-            if p.is_dir() {
-                cmd.current_dir(p);
+            let p = normalize_terminal_cwd(dir);
+            if !p.is_dir() {
+                return Err(format!("Working directory not found: {dir}"));
             }
+            cmd.current_dir(p);
         }
 
         let output = cmd
@@ -1114,13 +1391,292 @@ async fn run_ide_command(command: String, cwd: Option<String>) -> Result<IdeComm
         let duration_ms = start.elapsed().as_millis() as u64;
         Ok(IdeCommandResult {
             exit_code: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            stdout: truncate_terminal_stream(&output.stdout),
+            stderr: truncate_terminal_stream(&output.stderr),
             duration_ms,
         })
     })
     .await
     .map_err(|e| format!("IDE command task failed: {e}"))?
+}
+
+struct PtySession {
+    writer: Box<dyn std::io::Write + Send>,
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+}
+
+#[derive(Default)]
+struct PtyManagerState {
+    sessions: std::sync::Arc<Mutex<HashMap<String, PtySession>>>,
+}
+
+fn enriched_terminal_path() -> &'static str {
+    use std::sync::OnceLock;
+    static CACHED_PATH: OnceLock<String> = OnceLock::new();
+    CACHED_PATH.get_or_init(|| {
+        let base = std::env::var("PATH").unwrap_or_default();
+        #[cfg(target_os = "windows")]
+        {
+            let mut extras: Vec<String> = Vec::new();
+            if let Ok(appdata) = std::env::var("APPDATA") {
+                extras.push(format!("{appdata}\\npm"));
+            }
+            if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+                extras.push(format!("{local_appdata}\\pnpm"));
+                extras.push(format!("{local_appdata}\\Programs\\Python\\Launcher"));
+            }
+            if let Ok(profile) = std::env::var("USERPROFILE") {
+                extras.push(format!("{profile}\\.local\\bin"));
+                extras.push(format!("{profile}\\.cargo\\bin"));
+                extras.push(format!("{profile}\\.bun\\bin"));
+                extras.push(format!("{profile}\\scoop\\shims"));
+                extras.push(format!("{profile}\\AppData\\Roaming\\npm"));
+            }
+            let mut parts: Vec<String> = base
+                .split(';')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string())
+                .collect();
+            for extra in extras {
+                if Path::new(&extra).is_dir()
+                    && !parts.iter().any(|p| p.eq_ignore_ascii_case(&extra))
+                {
+                    parts.push(extra);
+                }
+            }
+            parts.join(";")
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            base
+        }
+    })
+}
+
+#[tauri::command]
+async fn pty_spawn(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PtyManagerState>,
+    session_id: String,
+    cwd: Option<String>,
+    shell: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> Result<(), String> {
+    let sessions = state.sessions.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        use std::io::Read;
+
+        if let Some(mut old) = sessions
+            .lock()
+            .map_err(|_| "PTY lock poisoned".to_string())?
+            .remove(&session_id)
+        {
+            let _ = old.child.kill();
+        }
+
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: rows.unwrap_or(28).max(4),
+                cols: cols.unwrap_or(110).max(20),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("Failed to open PTY: {e}"))?;
+
+        let use_bash = matches!(shell.as_deref(), Some("bash"));
+
+        #[cfg(target_os = "windows")]
+        let mut cmd = {
+            if use_bash {
+                if let Some(bash) = cached_git_bash_path() {
+                    let mut c = CommandBuilder::new(bash);
+                    c.arg("-i");
+                    c
+                } else {
+                    let mut c = CommandBuilder::new("bash");
+                    c.arg("-i");
+                    c
+                }
+            } else {
+                let mut c = CommandBuilder::new("powershell.exe");
+                c.arg("-NoLogo");
+                c
+            }
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut cmd = {
+            let sh = if use_bash {
+                "bash".to_string()
+            } else {
+                std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string())
+            };
+            let mut c = CommandBuilder::new(sh);
+            c.arg("-i");
+            c
+        };
+
+        if let Some(dir) = cwd.as_deref().filter(|d| !d.trim().is_empty()) {
+            let p = normalize_terminal_cwd(dir);
+            if p.is_dir() {
+                cmd.cwd(p);
+            } else {
+                return Err(format!("Working directory not found: {dir}"));
+            }
+        } else if let Ok(cur) = std::env::current_dir() {
+            cmd.cwd(cur);
+        }
+
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("CHERE_INVOKING", "1");
+        cmd.env("PATH", enriched_terminal_path());
+
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("Failed to spawn shell: {e}"))?;
+        drop(pair.slave);
+
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| format!("Failed to clone PTY reader: {e}"))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| format!("Failed to take PTY writer: {e}"))?;
+
+        sessions
+            .lock()
+            .map_err(|_| "PTY lock poisoned".to_string())?
+            .insert(
+                session_id.clone(),
+                PtySession {
+                    writer,
+                    master: pair.master,
+                    child,
+                },
+            );
+
+        let data_event = format!("pty-data-{session_id}");
+        let exit_event = format!("pty-exit-{session_id}");
+        let sessions_cleanup = sessions.clone();
+        let sid_cleanup = session_id.clone();
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 32 * 1024];
+            let mut pending: Vec<u8> = Vec::new();
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        pending.extend_from_slice(&buf[..n]);
+                        let valid_up_to = match std::str::from_utf8(&pending) {
+                            Ok(s) => {
+                                let _ = app.emit(&data_event, s);
+                                pending.clear();
+                                continue;
+                            }
+                            Err(e) => e.valid_up_to(),
+                        };
+                        if valid_up_to > 0 {
+                            let valid_str =
+                                String::from_utf8_lossy(&pending[..valid_up_to]).into_owned();
+                            let _ = app.emit(&data_event, valid_str);
+                            pending.drain(..valid_up_to);
+                        }
+                        if pending.len() > 4 {
+                            let lossy = String::from_utf8_lossy(&pending).into_owned();
+                            let _ = app.emit(&data_event, lossy);
+                            pending.clear();
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            if !pending.is_empty() {
+                let lossy = String::from_utf8_lossy(&pending).into_owned();
+                let _ = app.emit(&data_event, lossy);
+            }
+            if let Ok(mut guard) = sessions_cleanup.lock() {
+                guard.remove(&sid_cleanup);
+            }
+            let _ = app.emit(&exit_event, 0);
+        });
+
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("PTY spawn task failed: {e}"))?
+}
+
+#[tauri::command]
+fn pty_write(
+    state: tauri::State<'_, PtyManagerState>,
+    session_id: String,
+    data: String,
+) -> Result<(), String> {
+    use std::io::Write;
+    let mut guard = state
+        .sessions
+        .lock()
+        .map_err(|_| "PTY lock poisoned".to_string())?;
+    let session = guard
+        .get_mut(&session_id)
+        .ok_or_else(|| "PTY session not found".to_string())?;
+    session
+        .writer
+        .write_all(data.as_bytes())
+        .map_err(|e| format!("Failed to write to PTY: {e}"))?;
+    session
+        .writer
+        .flush()
+        .map_err(|e| format!("Failed to flush PTY: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn pty_resize(
+    state: tauri::State<'_, PtyManagerState>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    use portable_pty::PtySize;
+    let guard = state
+        .sessions
+        .lock()
+        .map_err(|_| "PTY lock poisoned".to_string())?;
+    if let Some(session) = guard.get(&session_id) {
+        session
+            .master
+            .resize(PtySize {
+                rows: rows.max(4),
+                cols: cols.max(20),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("Failed to resize PTY: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn pty_kill(
+    state: tauri::State<'_, PtyManagerState>,
+    session_id: String,
+) -> Result<(), String> {
+    let mut guard = state
+        .sessions
+        .lock()
+        .map_err(|_| "PTY lock poisoned".to_string())?;
+    if let Some(mut session) = guard.remove(&session_id) {
+        let _ = session.child.kill();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1559,7 +2115,7 @@ fn build_external_file_item(path: &Path) -> Option<FileItem> {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let classified = classify_file_type(&ext).to_string();
+    let classified = classify_file_type(&ext, &name).to_string();
     let meta = fs::metadata(&abs_path).ok();
     let size = meta.as_ref().map(|m| m.len());
     let last_modified = meta
@@ -1857,6 +2413,7 @@ pub fn run() {
         })
         .manage(AppState::default())
         .manage(KernelState::default())
+        .manage(PtyManagerState::default())
         .manage(viewers::PdfCache::default())
         .manage(viewers::DocxRenderCache::default())
         .manage(viewers::PptxRenderCache::default())
@@ -1880,6 +2437,11 @@ pub fn run() {
             save_vault_list,
             remove_saved_vault,
             run_ide_command,
+            complete_terminal_path,
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_kill,
             run_python_notebook,
             run_python_cell_fast,
             restart_python_kernel,

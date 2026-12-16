@@ -5,7 +5,6 @@ import {
   FileText,
   BookOpen,
   File,
-  Code,
   FileSpreadsheet,
   FileCode,
   Image as ImageIcon,
@@ -15,6 +14,7 @@ import {
   Clock
 } from 'lucide-react';
 import type { FileItem } from '../types';
+import { CodeFileBadge } from './CodeFileBadge';
 
 interface QuickSearchModalProps {
   isOpen: boolean;
@@ -207,7 +207,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     if (type === 'md' || ext === 'md') return <FileText size={15} style={{ color: '#818cf8' }} />;
     if (type === 'pdf' || ext === 'pdf') return <BookOpen size={15} style={{ color: '#fb7185' }} />;
     if (type === 'docx' || type === 'pptx' || ['doc', 'docx', 'ppt', 'pptx'].includes(ext)) return <File size={15} style={{ color: '#38bdf8' }} />;
-    if (type === 'code') return <Code size={15} style={{ color: '#4ade80' }} />;
+    if (type === 'code') return <CodeFileBadge fileName={name || ''} extension={ext} size={15} />;
     if (type === 'csv' || type === 'xlsx' || ['csv', 'tsv', 'xlsx', 'xlsm', 'xlsb', 'xls', 'ods'].includes(ext)) return <FileSpreadsheet size={15} style={{ color: '#34d399' }} />;
     if (type === 'image') return <ImageIcon size={15} style={{ color: '#f59e0b' }} />;
     if (type === 'video') return <VideoIcon size={15} style={{ color: '#c084fc' }} />;

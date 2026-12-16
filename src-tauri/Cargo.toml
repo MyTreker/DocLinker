@@ -52,6 +52,7 @@ deckcraft-pptx = { path = "vendor/deckcraft/crates/pptx" }
 deckcraft-ppt = { path = "vendor/deckcraft/crates/ppt" }
 deckcraft-render = { path = "vendor/deckcraft/crates/render" }
 drag = "2.1.1"
+portable-pty = "0.9.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

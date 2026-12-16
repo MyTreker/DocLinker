@@ -36,9 +36,11 @@ import {
   Image as ImageIcon,
   Music,
   Presentation,
-  Video
+  Video,
+  Terminal
 } from 'lucide-react';
 import type { FileItem, MainDirectory } from '../types';
+import { VaultTerminal } from './VaultTerminal';
 
 export interface DashboardOverviewProps {
   mainDir: MainDirectory;
@@ -49,22 +51,24 @@ export interface DashboardOverviewProps {
   onCreateFolder: (parentFolderPath?: string) => void;
   onToggleFavorite: (fileId: string) => void;
   hideDotFolders?: boolean;
+  isActive?: boolean;
 }
 
-export type ViewMode = '2d' | 'grid';
+export type ViewMode = 'terminal' | '2d' | 'grid';
 export type FilterCategory = 'all' | 'notes' | 'code' | 'pdf' | 'media';
 export type SummaryChartType = 'fileTypes' | 'hubNotes' | 'folders' | 'storage';
 
 export interface GraphNode {
   id: string;
   name: string;
-  type: 'folder' | 'md' | 'yt' | 'code' | 'pdf' | 'image' | 'video' | 'pptx' | 'docx' | 'csv' | 'ipynb' | 'other';
+  type: 'folder' | 'cluster' | 'md' | 'yt' | 'code' | 'pdf' | 'image' | 'video' | 'pptx' | 'docx' | 'csv' | 'ipynb' | 'other';
   extension: string;
   path: string;
   size: number;
   lastModified: number;
   item?: FileItem;
   parentId?: string;
+  clusterCount?: number;
   isFavorite?: boolean;
   moduleName?: string;
   connectionsCount: number;
@@ -133,7 +137,7 @@ const getSavedGraphSettings = (): SavedGraphSettings => {
         fadeUnconnected: typeof parsed.fadeUnconnected === 'boolean' ? parsed.fadeUnconnected : true,
         isPhysicsRunning: typeof parsed.isPhysicsRunning === 'boolean' ? parsed.isPhysicsRunning : true,
         filterCategory: ['all', 'notes', 'code', 'pdf', 'media'].includes(parsed.filterCategory) ? parsed.filterCategory : 'all',
-        lastViewMode: (parsed.lastViewMode === 'grid' || parsed.lastViewMode === '2d') ? parsed.lastViewMode : '2d',
+        lastViewMode: (parsed.lastViewMode === 'grid' || parsed.lastViewMode === '2d' || parsed.lastViewMode === 'terminal') ? parsed.lastViewMode : 'terminal',
         summaryChartType: ['fileTypes', 'hubNotes', 'folders', 'storage'].includes(parsed.summaryChartType) ? parsed.summaryChartType : 'fileTypes'
       };
     }
@@ -148,7 +152,7 @@ const getSavedGraphSettings = (): SavedGraphSettings => {
     fadeUnconnected: true,
     isPhysicsRunning: true,
     filterCategory: 'all',
-    lastViewMode: '2d',
+    lastViewMode: 'terminal',
     summaryChartType: 'fileTypes'
   };
 };
@@ -161,7 +165,7 @@ const formatBytes = (bytes: number): string => {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 };
 
-export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
+export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
   mainDir,
   onSelectMainDirectory: _onSelectMainDirectory,
   onSelectFile,
@@ -169,7 +173,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   onCreateNewNote,
   onCreateFolder,
   onToggleFavorite: _onToggleFavorite,
-  hideDotFolders = true
+  hideDotFolders = true,
+  isActive = true
 }) => {
   const handleOpen = useCallback((file: FileItem) => {
     if (onOpenFile) {
@@ -184,6 +189,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const [filterCategory, setFilterCategory] = useState<FilterCategory>(savedSettings.filterCategory);
   const [summaryChartType, setSummaryChartType] = useState<SummaryChartType>(savedSettings.summaryChartType);
   const [dashSearch, setDashSearch] = useState('');
+  const [debouncedGraphSearch, setDebouncedGraphSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedGraphSearch(dashSearch.trim().toLowerCase());
+    }, 220);
+    return () => clearTimeout(t);
+  }, [dashSearch]);
   const [showControlPanel, setShowControlPanel] = useState(false);
   const [showLabels, setShowLabels] = useState(savedSettings.showLabels);
   const [isPhysicsRunning, setIsPhysicsRunning] = useState(savedSettings.isPhysicsRunning);
@@ -210,6 +222,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     }
     if (node.type === 'folder' && node.item) {
       setGraphFolderBreadcrumb([node.item]);
+      return;
+    }
+    if (node.type === 'cluster') {
+      const targetParentId = node.parentId || 'root-nucleus';
+      setExpandedClusterIds((prev) => {
+        const next = new Set(prev);
+        next.add(targetParentId);
+        return next;
+      });
+      setSelectedNode(null);
+      setHoveredNode(null);
       return;
     }
     if (node.item) {
@@ -482,8 +505,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const isPanningRef = useRef<boolean>(false);
   const startPanRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
+  const [expandedClusterIds, setExpandedClusterIds] = useState<Set<string>>(() => new Set());
+  const mouseDownNodeRef = useRef<{ node: GraphNode; x: number; y: number } | null>(null);
   const draggedNodeRef = useRef<GraphNode | null>(null);
   const nodePositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+
+  useEffect(() => {
+    setExpandedClusterIds(new Set());
+  }, [mainDir?.path]);
+
+  const trimmedDashSearch = dashSearch.trim().toLowerCase();
 
   // Parse MainDirectory structure into Graph Nodes & Edges
   const { initialNodes, initialLinks, analytics } = useMemo(() => {
@@ -491,120 +522,49 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     const linkList: GraphLink[] = [];
     const allFiles: FileItem[] = [];
     const allFolders: FileItem[] = [];
+    const folderParentMap = new Map<string, string>();
+    const folderChildCountMap = new Map<string, number>();
+    const subtreeStatsMap = new Map<string, { folders: number; files: number }>();
+    const folderByIdMap = new Map<string, FileItem>();
+    const fileParentMap = new Map<string, string>();
+    const MAX_GRAPH_NODES = 2500;
+    const MAX_GRAPH_FOLDERS = 600;
+    const MAX_SUBFOLDERS_PER_FOLDER = 12;
+    const MAX_SUBTREE_FOLDERS = 30;
+    const MAX_FILES_PER_FOLDER = 50;
+    const includedGraphNodeIds = new Set<string>(['root-nucleus']);
+    const collapsedSubtreeParents = new Set<string>();
+    const omittedFilesByParent = new Map<string, number>();
+    const includedFilesPerParent = new Map<string, number>();
 
-    let idx = 0;
-
-    const traverse = (items: FileItem[], parentFolderId?: string) => {
-      if (!items || !Array.isArray(items)) return;
+    const traverse = (items: FileItem[], parentFolderId?: string): { folders: number; files: number } => {
+      let folders = 0;
+      let files = 0;
+      if (!items || !Array.isArray(items)) return { folders, files };
       for (const item of items) {
         if (hideDotFolders && item.type === 'folder' && item.name.startsWith('.')) {
           continue;
         }
-        idx++;
+        const pId = parentFolderId || 'root-nucleus';
         if (item.type === 'folder') {
+          folders++;
           allFolders.push(item);
-          const pId = parentFolderId || 'root-nucleus';
-
-          nodeList.push({
-            id: item.id,
-            name: item.name,
-            type: 'folder',
-            extension: '',
-            path: item.path || item.name,
-            size: 0,
-            lastModified: item.lastModified || Date.now(),
-            item,
-            parentId: pId,
-            isFavorite: item.isFavorite,
-            moduleName: item.moduleName,
-            connectionsCount: 0,
-            val: 18,
-            radius: 10,
-            color: OBSIDIAN_COLORS.folder,
-            x: (Math.random() - 0.5) * 400,
-            y: (Math.random() - 0.5) * 400,
-            vx: 0,
-            vy: 0
-          });
-
-          linkList.push({
-            source: pId,
-            target: item.id,
-            color: 'rgba(245, 158, 11, 0.4)'
-          });
-
-          if (item.children && item.children.length > 0) {
-            traverse(item.children, item.id);
-          }
+          folderByIdMap.set(item.id, item);
+          folderParentMap.set(item.id, pId);
+          folderChildCountMap.set(pId, (folderChildCountMap.get(pId) || 0) + 1);
+          const childStats = item.children && item.children.length > 0
+            ? traverse(item.children, item.id)
+            : { folders: 0, files: 0 };
+          subtreeStatsMap.set(item.id, childStats);
+          folders += childStats.folders;
+          files += childStats.files;
         } else {
+          files++;
           allFiles.push(item);
-          const pId = parentFolderId || 'root-nucleus';
-          const ext = (item.extension || '').toLowerCase();
-
-          let effectiveType: GraphNode['type'] = 'other';
-          let nodeColor = OBSIDIAN_COLORS.other;
-
-          if (item.type === 'yt' || ext === 'yt' || ext === 'ytvd' || ext === 'ytpy' || item.name.toLowerCase().endsWith('.yt') || (item.url && item.url.includes('youtu'))) {
-            effectiveType = 'yt';
-            nodeColor = OBSIDIAN_COLORS.yt;
-          } else if (item.type === 'md' || ext === 'md' || ext === 'markdown' || ext === 'txt') {
-            effectiveType = 'md';
-            nodeColor = OBSIDIAN_COLORS.md;
-          } else if (item.type === 'code' || ['js', 'ts', 'tsx', 'jsx', 'py', 'html', 'css', 'json', 'cpp', 'c', 'java', 'go', 'rs', 'sql', 'sh', 'ps1'].includes(ext)) {
-            effectiveType = 'code';
-            nodeColor = OBSIDIAN_COLORS.code;
-          } else if (item.type === 'ipynb' || ext === 'ipynb') {
-            effectiveType = 'ipynb';
-            nodeColor = OBSIDIAN_COLORS.ipynb;
-          } else if (item.type === 'pdf' || ext === 'pdf') {
-            effectiveType = 'pdf';
-            nodeColor = OBSIDIAN_COLORS.pdf;
-          } else if (item.type === 'image' || ['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) {
-            effectiveType = 'image';
-            nodeColor = OBSIDIAN_COLORS.image;
-          } else if (item.type === 'video' || ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(ext)) {
-            effectiveType = 'video';
-            nodeColor = OBSIDIAN_COLORS.video;
-          } else if (item.type === 'pptx' || ext === 'pptx' || ext === 'ppt') {
-            effectiveType = 'pptx';
-            nodeColor = OBSIDIAN_COLORS.pptx;
-          } else if (item.type === 'docx' || ext === 'docx' || ext === 'doc') {
-            effectiveType = 'docx';
-            nodeColor = OBSIDIAN_COLORS.docx;
-          } else if (item.type === 'csv' || ext === 'csv' || ext === 'xlsx') {
-            effectiveType = 'csv';
-            nodeColor = OBSIDIAN_COLORS.csv;
-          }
-
-          nodeList.push({
-            id: item.id,
-            name: item.name,
-            type: effectiveType,
-            extension: ext,
-            path: item.path || item.name,
-            size: item.size || 0,
-            lastModified: item.lastModified || Date.now(),
-            item,
-            parentId: pId,
-            isFavorite: item.isFavorite,
-            moduleName: item.moduleName,
-            connectionsCount: 0,
-            val: item.isFavorite ? 10 : 6,
-            radius: item.isFavorite ? 8 : 6,
-            color: nodeColor,
-            x: (Math.random() - 0.5) * 500,
-            y: (Math.random() - 0.5) * 500,
-            vx: 0,
-            vy: 0
-          });
-
-          linkList.push({
-            source: pId,
-            target: item.id,
-            color: 'rgba(148, 163, 184, 0.25)'
-          });
+          fileParentMap.set(item.id, pId);
         }
       }
+      return { folders, files };
     };
 
     // Central Vault Nucleus Root Node
@@ -627,7 +587,276 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     });
 
     if (mainDir?.files) {
-      traverse(mainDir.files);
+      const rootStats = traverse(mainDir.files);
+      subtreeStatsMap.set('root-nucleus', rootStats);
+    }
+
+    // When searching with >= 2 chars, debounced: reveal only up to 15 simplest matches & at most 8 ancestor folder paths
+    const searchExpandedFolderIds = new Set<string>();
+    const searchMatchedFileIds = new Set<string>();
+    const MAX_SEARCH_MATCH_FILES = 15;
+    const MAX_SEARCH_EXPANDED_FOLDERS = 8;
+    const getQuickNameScore = (name: string, isFav?: boolean): number => {
+      const lower = name.toLowerCase();
+      let score = name.length + (name.match(/[0-9_-]/g) || []).length * 2.5;
+      if (lower.startsWith('readme') || lower.startsWith('index.') || lower.startsWith('main.') || lower.startsWith('app.')) {
+        score -= 12;
+      }
+      if (isFav) score -= 15;
+      return score;
+    };
+
+    if (debouncedGraphSearch.length >= 2) {
+      const markAncestors = (startFolderId?: string) => {
+        let cur = startFolderId;
+        while (cur && cur !== 'root-nucleus' && !searchExpandedFolderIds.has(cur)) {
+          if (searchExpandedFolderIds.size >= MAX_SEARCH_EXPANDED_FOLDERS) break;
+          searchExpandedFolderIds.add(cur);
+          cur = folderParentMap.get(cur);
+        }
+      };
+
+      const matchingFolders = allFolders
+        .filter((f) => f.name.toLowerCase().includes(debouncedGraphSearch))
+        .sort((a, b) => getQuickNameScore(a.name, a.isFavorite) - getQuickNameScore(b.name, b.isFavorite))
+        .slice(0, MAX_SEARCH_EXPANDED_FOLDERS);
+      for (const f of matchingFolders) {
+        if (searchExpandedFolderIds.size < MAX_SEARCH_EXPANDED_FOLDERS) {
+          searchExpandedFolderIds.add(f.id);
+          markAncestors(folderParentMap.get(f.id));
+        }
+      }
+
+      const matchingFiles = allFiles
+        .filter(
+          (file) =>
+            file.name.toLowerCase().includes(debouncedGraphSearch) ||
+            (file.path && file.path.toLowerCase().includes(debouncedGraphSearch))
+        )
+        .sort((a, b) => getQuickNameScore(a.name, a.isFavorite) - getQuickNameScore(b.name, b.isFavorite))
+        .slice(0, MAX_SEARCH_MATCH_FILES);
+      for (const file of matchingFiles) {
+        searchMatchedFileIds.add(file.id);
+        markAncestors(fileParentMap.get(file.id));
+      }
+    }
+
+    // Graph Law — Pass 1:
+    // - Always show top-level folders & small folders.
+    // - If a folder has many subfolders (>12) or deep branching subfolders (>=3 direct & >30 subtree folders),
+    //   collapse its nested subfolders into a named Subtree Cluster node.
+    for (const item of allFolders) {
+      const pId = folderParentMap.get(item.id) || 'root-nucleus';
+      if (!includedGraphNodeIds.has(pId)) continue;
+      if (pId !== 'root-nucleus' && !expandedClusterIds.has(pId)) {
+        const directSubfolders = folderChildCountMap.get(pId) || 0;
+        const parentSubtree = subtreeStatsMap.get(pId);
+        const subtreeFolders = parentSubtree?.folders || 0;
+        const subtreeFiles = parentSubtree?.files || 0;
+        const isDeepBranchingTree =
+          (subtreeFiles >= 50 &&
+            (directSubfolders > MAX_SUBFOLDERS_PER_FOLDER ||
+              (directSubfolders >= 3 && subtreeFolders > MAX_SUBTREE_FOLDERS))) ||
+          nodeList.length >= MAX_GRAPH_FOLDERS;
+        if (isDeepBranchingTree && !searchExpandedFolderIds.has(item.id)) {
+          collapsedSubtreeParents.add(pId);
+          continue;
+        }
+      }
+      includedGraphNodeIds.add(item.id);
+      nodeList.push({
+        id: item.id,
+        name: item.name,
+        type: 'folder',
+        extension: '',
+        path: item.path || item.name,
+        size: 0,
+        lastModified: item.lastModified || Date.now(),
+        item,
+        parentId: pId,
+        isFavorite: item.isFavorite,
+        moduleName: item.moduleName,
+        connectionsCount: 0,
+        val: 18,
+        radius: 10,
+        color: OBSIDIAN_COLORS.folder,
+        x: (Math.random() - 0.5) * 400,
+        y: (Math.random() - 0.5) * 400,
+        vx: 0,
+        vy: 0
+      });
+      linkList.push({
+        source: pId,
+        target: item.id,
+        color: 'rgba(245, 158, 11, 0.4)'
+      });
+    }
+
+    const getSimplerNameScore = (file: FileItem): number => {
+      const name = file.name;
+      const lower = name.toLowerCase();
+      let score = name.length;
+      const noiseCount = (name.match(/[0-9_-]/g) || []).length;
+      score += noiseCount * 2.5;
+      if (lower.startsWith('readme') || lower.startsWith('index.') || lower.startsWith('main.') || lower.startsWith('app.')) {
+        score -= 12;
+      }
+      if (file.isFavorite) score -= 15;
+      return score;
+    };
+
+    // Pass 2: For folders with <50 files show all; for large folders (>=50 files) openly show the 10 simplest-named files
+    const filesByParent = new Map<string, FileItem[]>();
+    for (const item of allFiles) {
+      const pId = fileParentMap.get(item.id) || 'root-nucleus';
+      if (!includedGraphNodeIds.has(pId)) continue;
+      let list = filesByParent.get(pId);
+      if (!list) {
+        list = [];
+        filesByParent.set(pId, list);
+      }
+      list.push(item);
+    }
+
+    for (const [pId, parentFiles] of filesByParent.entries()) {
+      const isLargeFolder = parentFiles.length >= MAX_FILES_PER_FOLDER;
+      const orderedFiles = (isLargeFolder || debouncedGraphSearch.length >= 2)
+        ? [...parentFiles].sort((a, b) => getSimplerNameScore(a) - getSimplerNameScore(b))
+        : parentFiles;
+      const folderFileCap = expandedClusterIds.has(pId) ? 120 : (isLargeFolder ? 10 : MAX_FILES_PER_FOLDER);
+      let searchShownInFolder = 0;
+
+      for (const item of orderedFiles) {
+        const folderFileCount = includedFilesPerParent.get(pId) || 0;
+        const isSearchMatch = searchMatchedFileIds.has(item.id);
+        const allowSearchBypass = isSearchMatch && (!isLargeFolder || searchShownInFolder < 10);
+        if (!allowSearchBypass && (nodeList.length >= MAX_GRAPH_NODES || folderFileCount >= folderFileCap)) {
+          omittedFilesByParent.set(pId, (omittedFilesByParent.get(pId) || 0) + 1);
+          continue;
+        }
+        if (isSearchMatch) searchShownInFolder++;
+        includedFilesPerParent.set(pId, folderFileCount + 1);
+        const ext = (item.extension || '').toLowerCase();
+
+      let effectiveType: GraphNode['type'] = 'other';
+      let nodeColor = OBSIDIAN_COLORS.other;
+
+      if (item.type === 'yt' || ext === 'yt' || ext === 'ytvd' || ext === 'ytpy' || item.name.toLowerCase().endsWith('.yt') || (item.url && item.url.includes('youtu'))) {
+        effectiveType = 'yt';
+        nodeColor = OBSIDIAN_COLORS.yt;
+      } else if (item.type === 'md' || ext === 'md' || ext === 'markdown' || ext === 'txt') {
+        effectiveType = 'md';
+        nodeColor = OBSIDIAN_COLORS.md;
+      } else if (item.type === 'code' || ['js', 'ts', 'tsx', 'jsx', 'py', 'html', 'css', 'json', 'cpp', 'c', 'java', 'go', 'rs', 'sql', 'sh', 'ps1'].includes(ext)) {
+        effectiveType = 'code';
+        nodeColor = OBSIDIAN_COLORS.code;
+      } else if (item.type === 'ipynb' || ext === 'ipynb') {
+        effectiveType = 'ipynb';
+        nodeColor = OBSIDIAN_COLORS.ipynb;
+      } else if (item.type === 'pdf' || ext === 'pdf') {
+        effectiveType = 'pdf';
+        nodeColor = OBSIDIAN_COLORS.pdf;
+      } else if (item.type === 'image' || ['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) {
+        effectiveType = 'image';
+        nodeColor = OBSIDIAN_COLORS.image;
+      } else if (item.type === 'video' || ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(ext)) {
+        effectiveType = 'video';
+        nodeColor = OBSIDIAN_COLORS.video;
+      } else if (item.type === 'pptx' || ext === 'pptx' || ext === 'ppt') {
+        effectiveType = 'pptx';
+        nodeColor = OBSIDIAN_COLORS.pptx;
+      } else if (item.type === 'docx' || ext === 'docx' || ext === 'doc') {
+        effectiveType = 'docx';
+        nodeColor = OBSIDIAN_COLORS.docx;
+      } else if (item.type === 'csv' || ext === 'csv' || ext === 'xlsx') {
+        effectiveType = 'csv';
+        nodeColor = OBSIDIAN_COLORS.csv;
+      }
+
+      includedGraphNodeIds.add(item.id);
+      nodeList.push({
+        id: item.id,
+        name: item.name,
+        type: effectiveType,
+        extension: ext,
+        path: item.path || item.name,
+        size: item.size || 0,
+        lastModified: item.lastModified || Date.now(),
+        item,
+        parentId: pId,
+        isFavorite: item.isFavorite,
+        moduleName: item.moduleName,
+        connectionsCount: 0,
+        val: item.isFavorite ? 10 : 6,
+        radius: item.isFavorite ? 8 : 6,
+        color: nodeColor,
+        x: (Math.random() - 0.5) * 500,
+        y: (Math.random() - 0.5) * 500,
+        vx: 0,
+        vy: 0
+      });
+
+      linkList.push({
+        source: pId,
+        target: item.id,
+        color: 'rgba(148, 163, 184, 0.25)'
+      });
+      }
+    }
+
+    // Pass 3: Add named Subtree Cluster & File Overflow nodes for collapsed large folders
+    const clusterParents = new Set<string>([
+      ...collapsedSubtreeParents,
+      ...omittedFilesByParent.keys()
+    ]);
+    for (const pId of clusterParents) {
+      const isSubtreeCollapsed = collapsedSubtreeParents.has(pId);
+      const subtreeStats = subtreeStatsMap.get(pId);
+      const folderCount = isSubtreeCollapsed ? (subtreeStats?.folders || 0) : 0;
+      const omittedDirectFiles = omittedFilesByParent.get(pId) || 0;
+      const fileCount = isSubtreeCollapsed
+        ? Math.max(omittedDirectFiles, (subtreeStats?.files || 0) - (includedFilesPerParent.get(pId) || 0))
+        : omittedDirectFiles;
+      const totalOmitted = folderCount + fileCount;
+      if (totalOmitted <= 0) continue;
+
+      const parentItem = pId === 'root-nucleus' ? undefined : folderByIdMap.get(pId);
+      const parentName = parentItem?.name || mainDir?.name || 'Vault';
+      const labelParts: string[] = [];
+      if (folderCount > 0) labelParts.push(`${folderCount} folders`);
+      if (fileCount > 0) labelParts.push(`${fileCount} files`);
+      const label = isSubtreeCollapsed
+        ? `${parentName} Tree (+${labelParts.join(' · ')})`
+        : `+${labelParts.join(' · ')}`;
+
+      const clusterId = `cluster-${pId}`;
+      includedGraphNodeIds.add(clusterId);
+      nodeList.push({
+        id: clusterId,
+        name: label,
+        type: 'cluster',
+        extension: '',
+        path: parentItem?.path || '/',
+        size: 0,
+        lastModified: Date.now(),
+        item: parentItem,
+        parentId: pId,
+        clusterCount: totalOmitted,
+        moduleName: parentItem?.name,
+        connectionsCount: 0,
+        val: 16,
+        radius: isSubtreeCollapsed ? 12 : 10,
+        color: isSubtreeCollapsed ? 'rgba(245, 158, 11, 0.22)' : 'rgba(56, 189, 248, 0.22)',
+        x: (Math.random() - 0.5) * 400,
+        y: (Math.random() - 0.5) * 400,
+        vx: 0,
+        vy: 0
+      });
+      linkList.push({
+        source: pId,
+        target: clusterId,
+        color: isSubtreeCollapsed ? 'rgba(245, 158, 11, 0.55)' : 'rgba(56, 189, 248, 0.45)'
+      });
     }
 
     // Wiki-link cross connections ([[Note Name]])
@@ -733,10 +962,49 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         recentNotes,
         largestFiles,
         favoriteFiles,
-        allFolders
+        allFolders,
+        allFiles
       }
     };
-  }, [mainDir, hideDotFolders]);
+  }, [mainDir, hideDotFolders, expandedClusterIds, debouncedGraphSearch]);
+
+  const graphSearchMatches = useMemo(() => {
+    if (!trimmedDashSearch) return { items: [] as FileItem[], total: 0 };
+    const scoreName = (item: FileItem): number => {
+      const name = item.name;
+      const lower = name.toLowerCase();
+      let score = name.length + (name.match(/[0-9_-]/g) || []).length * 2.5;
+      if (lower.startsWith('readme') || lower.startsWith('index.') || lower.startsWith('main.') || lower.startsWith('app.')) {
+        score -= 12;
+      }
+      if (item.isFavorite) score -= 15;
+      return score;
+    };
+    const prefixMatches: FileItem[] = [];
+    const substringMatches: FileItem[] = [];
+    const checkItem = (item: FileItem) => {
+      const lowerName = item.name.toLowerCase();
+      if (lowerName.startsWith(trimmedDashSearch)) {
+        prefixMatches.push(item);
+      } else if (
+        lowerName.includes(trimmedDashSearch) ||
+        (item.path && item.path.toLowerCase().includes(trimmedDashSearch))
+      ) {
+        substringMatches.push(item);
+      }
+    };
+    for (const node of initialNodes) {
+      if (node.id === 'root-nucleus' || node.type === 'cluster' || !node.item) continue;
+      checkItem(node.item);
+    }
+    prefixMatches.sort((a, b) => scoreName(a) - scoreName(b));
+    substringMatches.sort((a, b) => scoreName(a) - scoreName(b));
+    const combined = [...prefixMatches, ...substringMatches];
+    return {
+      items: combined.slice(0, 60),
+      total: combined.length
+    };
+  }, [initialNodes, trimmedDashSearch]);
 
   // Derived Analytics Data for Summary Graph Changer
   const topConnectedHubNotes = useMemo(() => {
@@ -764,30 +1032,64 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     targetLinkDist: number,
     repulsion: number,
     draggedNode: GraphNode | null
-  ) => {
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const n1 = nodes[i];
-        const n2 = nodes[j];
-        let dx = n2.x - n1.x;
-        let dy = n2.y - n1.y;
-        if (dx === 0 && dy === 0) {
-          dx = 0.5;
-          dy = 0.5;
-        }
-        // Clamp minimum distance squared (20px^2 = 400) so close nodes never cause explosive scattering
-        const rawDistSq = dx * dx + dy * dy;
-        const distSq = Math.max(rawDistSq, 400);
-        const dist = Math.sqrt(rawDistSq) || 1;
+  ): number => {
+    const applyPairRepulsion = (n1: GraphNode, n2: GraphNode) => {
+      let dx = n2.x - n1.x;
+      let dy = n2.y - n1.y;
+      if (dx === 0 && dy === 0) {
+        dx = 0.5;
+        dy = 0.5;
+      }
+      const rawDistSq = dx * dx + dy * dy;
+      if (rawDistSq >= 202500) return; // 450^2
+      const distSq = Math.max(rawDistSq, 400);
+      const dist = Math.sqrt(rawDistSq) || 1;
+      const force = repulsion / distSq;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+      n1.vx -= fx;
+      n1.vy -= fy;
+      n2.vx += fx;
+      n2.vy += fy;
+    };
 
-        if (dist < 450) {
-          const force = repulsion / distSq;
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force;
-          n1.vx -= fx;
-          n1.vy -= fy;
-          n2.vx += fx;
-          n2.vy += fy;
+    if (nodes.length <= 150) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          applyPairRepulsion(nodes[i], nodes[j]);
+        }
+      }
+    } else {
+      // O(N) spatial hash grid for large vaults
+      const CELL_SIZE = 450;
+      const grid = new Map<string, number[]>();
+      for (let i = 0; i < nodes.length; i++) {
+        const cx = Math.floor(nodes[i].x / CELL_SIZE);
+        const cy = Math.floor(nodes[i].y / CELL_SIZE);
+        const key = `${cx},${cy}`;
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n1 = nodes[i];
+        const cx = Math.floor(n1.x / CELL_SIZE);
+        const cy = Math.floor(n1.y / CELL_SIZE);
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oy = -1; oy <= 1; oy++) {
+            const bucket = grid.get(`${cx + ox},${cy + oy}`);
+            if (!bucket) continue;
+            for (let k = 0; k < bucket.length; k++) {
+              const j = bucket[k];
+              if (j > i) {
+                applyPairRepulsion(n1, nodes[j]);
+              }
+            }
+          }
         }
       }
     }
@@ -829,8 +1131,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       n.vx *= 0.86;
       n.vy *= 0.86;
 
-      const speed = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
-      if (speed > maxVel) {
+      const speedSq = n.vx * n.vx + n.vy * n.vy;
+      if (speedSq > maxVel * maxVel) {
+        const speed = Math.sqrt(speedSq);
         n.vx = (n.vx / speed) * maxVel;
         n.vy = (n.vy / speed) * maxVel;
       }
@@ -838,6 +1141,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       n.x += n.vx;
       n.y += n.vy;
     }
+
+    let maxSpeedSq = 0;
+    for (const n of nodes) {
+      const s2 = n.vx * n.vx + n.vy * n.vy;
+      if (s2 > maxSpeedSq) maxSpeedSq = s2;
+    }
+    return maxSpeedSq;
   }, []);
 
   // Place nodes in a clean hierarchical radial tree and pre-settle before first render
@@ -934,7 +1244,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     });
 
     // Run damped physics ticks synchronously so the graph starts already settled at equilibrium
-    for (let tick = 0; tick < 85; tick++) {
+    const settleTicks = nodes.length > 250 ? 20 : nodes.length > 120 ? 45 : 85;
+    for (let tick = 0; tick < settleTicks; tick++) {
       stepGraphPhysics(nodes, links, targetLinkDist, repulsion, null);
     }
     nodes.forEach(n => {
@@ -1061,7 +1372,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
   // Pure 2D HTML5 Canvas Force Physics & Obsidian Graph Rendering Engine
   useEffect(() => {
-    if (viewMode !== '2d') return;
+    if (!isActive || viewMode !== '2d') return;
     if (!canvasRef.current || !containerRef.current) return;
 
     const canvas = canvasRef.current;
@@ -1070,6 +1381,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     if (!ctx) return;
 
     let animId: number;
+    let needsInitialDraw = true;
+    let lastPanX = NaN;
+    let lastPanY = NaN;
+    let lastZoom = NaN;
+
+    const cs = getComputedStyle(document.body);
+    const themeBg = cs.getPropertyValue('--bg-main').trim() || OBSIDIAN_COLORS.bg;
+    const themeSurface = cs.getPropertyValue('--bg-surface-elevated').trim() || 'rgba(15, 23, 42, 0.94)';
+    const themeText = cs.getPropertyValue('--text-main').trim() || '#f8fafc';
+    const themeMuted = cs.getPropertyValue('--text-muted').trim() || '#94a3b8';
+    const themePrimary = cs.getPropertyValue('--primary').trim() || '#6366f1';
 
     const resize = () => {
       const w = container.clientWidth || 800;
@@ -1082,6 +1404,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       if (panRef.current.x === 0 && panRef.current.y === 0) {
         panRef.current = { x: w / 2, y: h / 2 };
       }
+      needsInitialDraw = true;
     };
 
     resize();
@@ -1105,23 +1428,34 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       const nodes = nodesRef.current;
       const links = linksRef.current;
 
-      // 1. Physics Step
+      // 1. Physics Step (auto-sleeps when settled and not dragging)
+      let physicsMoved = false;
       if (isPhysicsRunning) {
-        stepGraphPhysics(nodes, links, linkDistance, repulsionStrength, draggedNodeRef.current);
-        for (const n of nodes) {
-          if (n !== draggedNodeRef.current) {
-            nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
+        const maxSpeedSq = stepGraphPhysics(nodes, links, linkDistance, repulsionStrength, draggedNodeRef.current);
+        physicsMoved = draggedNodeRef.current !== null || maxSpeedSq >= 0.0025;
+        if (physicsMoved) {
+          for (const n of nodes) {
+            if (n !== draggedNodeRef.current) {
+              nodePositionsRef.current.set(n.id, { x: n.x, y: n.y });
+            }
           }
         }
       }
 
-      // 2. Render Theme-Aware Backdrop
-      const cs = getComputedStyle(document.body);
-      const themeBg = cs.getPropertyValue('--bg-main').trim() || OBSIDIAN_COLORS.bg;
-      const themeSurface = cs.getPropertyValue('--bg-surface-elevated').trim() || 'rgba(15, 23, 42, 0.94)';
-      const themeText = cs.getPropertyValue('--text-main').trim() || '#f8fafc';
-      const themeMuted = cs.getPropertyValue('--text-muted').trim() || '#94a3b8';
-      const themePrimary = cs.getPropertyValue('--primary').trim() || '#6366f1';
+      const cameraMoved =
+        panRef.current.x !== lastPanX ||
+        panRef.current.y !== lastPanY ||
+        zoomRef.current !== lastZoom;
+
+      if (!needsInitialDraw && !physicsMoved && !cameraMoved && draggedNodeRef.current === null) {
+        animId = requestAnimationFrame(renderLoop);
+        return;
+      }
+
+      needsInitialDraw = false;
+      lastPanX = panRef.current.x;
+      lastPanY = panRef.current.y;
+      lastZoom = zoomRef.current;
 
       ctx.save();
       ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
@@ -1149,51 +1483,122 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       ctx.translate(panRef.current.x, panRef.current.y);
       ctx.scale(zoomRef.current, zoomRef.current);
 
+      const invZoom = 1 / zoomRef.current;
+      const padWorld = 70 * invZoom;
+      const viewMinX = -panRef.current.x * invZoom - padWorld;
+      const viewMaxX = (width - panRef.current.x) * invZoom + padWorld;
+      const viewMinY = -panRef.current.y * invZoom - padWorld;
+      const viewMaxY = (height - panRef.current.y) * invZoom + padWorld;
+
       const activeFocusNode = hoveredNode || selectedNode;
       const activeConnectedSet = getConnectedNodeIds(activeFocusNode?.id);
       const isSearching = Boolean(dashSearch.trim());
 
-      // 3. Draw Connecting Edges
-      for (const link of links) {
-        if (!link.sourceNode || !link.targetNode) continue;
-        const s = link.sourceNode;
-        const t = link.targetNode;
-
-        const isSourceMatch = isNodeMatchingSearch(s) && isNodeMatchingFilter(s);
-        const isTargetMatch = isNodeMatchingSearch(t) && isNodeMatchingFilter(t);
-
-        let isEdgeHighlighted = false;
-        if (activeFocusNode) {
-          isEdgeHighlighted = (s.id === activeFocusNode.id || t.id === activeFocusNode.id);
-        } else if (isSearching) {
-          isEdgeHighlighted = isSourceMatch || isTargetMatch;
-        }
-
+      // 3. Draw Connecting Edges (batched normal edges + viewport culling)
+      const hasFocusOrSearch = Boolean(activeFocusNode || isSearching);
+      if (!hasFocusOrSearch) {
         ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(t.x, t.y);
-
-        if (isEdgeHighlighted) {
-          ctx.strokeStyle = OBSIDIAN_COLORS.linkHighlight;
-          ctx.lineWidth = 2.2 / zoomRef.current;
-          ctx.globalAlpha = 0.92;
-        } else if (activeFocusNode || isSearching) {
-          ctx.strokeStyle = OBSIDIAN_COLORS.linkDim;
-          ctx.lineWidth = 0.8 / zoomRef.current;
-          ctx.globalAlpha = fadeUnconnected ? 0.04 : 0.15;
-        } else {
-          ctx.strokeStyle = link.color || OBSIDIAN_COLORS.linkNormal;
-          ctx.lineWidth = 1.2 / zoomRef.current;
-          ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = OBSIDIAN_COLORS.linkNormal;
+        ctx.lineWidth = 1.2 * invZoom;
+        ctx.globalAlpha = 0.35;
+        for (const link of links) {
+          if (!link.sourceNode || !link.targetNode) continue;
+          const s = link.sourceNode;
+          const t = link.targetNode;
+          if (
+            (s.x < viewMinX && t.x < viewMinX) ||
+            (s.x > viewMaxX && t.x > viewMaxX) ||
+            (s.y < viewMinY && t.y < viewMinY) ||
+            (s.y > viewMaxY && t.y > viewMaxY)
+          ) {
+            continue;
+          }
+          if (link.isHighlight) continue;
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(t.x, t.y);
         }
+        ctx.stroke();
 
+        // Draw highlighted wiki-link edges
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(236, 72, 153, 0.65)';
+        ctx.lineWidth = 1.4 * invZoom;
+        ctx.globalAlpha = 0.65;
+        for (const link of links) {
+          if (!link.isHighlight || !link.sourceNode || !link.targetNode) continue;
+          const s = link.sourceNode;
+          const t = link.targetNode;
+          if (
+            (s.x < viewMinX && t.x < viewMinX) ||
+            (s.x > viewMaxX && t.x > viewMaxX) ||
+            (s.y < viewMinY && t.y < viewMinY) ||
+            (s.y > viewMaxY && t.y > viewMaxY)
+          ) {
+            continue;
+          }
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(t.x, t.y);
+        }
+        ctx.stroke();
+      } else {
+        // Batched dimmed edges
+        ctx.beginPath();
+        ctx.strokeStyle = OBSIDIAN_COLORS.linkDim;
+        ctx.lineWidth = 0.8 * invZoom;
+        ctx.globalAlpha = fadeUnconnected ? 0.04 : 0.15;
+        for (const link of links) {
+          if (!link.sourceNode || !link.targetNode) continue;
+          const s = link.sourceNode;
+          const t = link.targetNode;
+          if (
+            (s.x < viewMinX && t.x < viewMinX) ||
+            (s.x > viewMaxX && t.x > viewMaxX) ||
+            (s.y < viewMinY && t.y < viewMinY) ||
+            (s.y > viewMaxY && t.y > viewMaxY)
+          ) {
+            continue;
+          }
+          const isEdgeHighlighted = activeFocusNode
+            ? (s.id === activeFocusNode.id || t.id === activeFocusNode.id)
+            : ((isNodeMatchingSearch(s) && isNodeMatchingFilter(s)) || (isNodeMatchingSearch(t) && isNodeMatchingFilter(t)));
+          if (isEdgeHighlighted) continue;
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(t.x, t.y);
+        }
+        ctx.stroke();
+
+        // Batched highlighted edges
+        ctx.beginPath();
+        ctx.strokeStyle = OBSIDIAN_COLORS.linkHighlight;
+        ctx.lineWidth = 2.2 * invZoom;
+        ctx.globalAlpha = 0.92;
+        for (const link of links) {
+          if (!link.sourceNode || !link.targetNode) continue;
+          const s = link.sourceNode;
+          const t = link.targetNode;
+          const isEdgeHighlighted = activeFocusNode
+            ? (s.id === activeFocusNode.id || t.id === activeFocusNode.id)
+            : ((isNodeMatchingSearch(s) && isNodeMatchingFilter(s)) || (isNodeMatchingSearch(t) && isNodeMatchingFilter(t)));
+          if (!isEdgeHighlighted) continue;
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(t.x, t.y);
+        }
         ctx.stroke();
       }
 
       ctx.globalAlpha = 1.0;
 
-      // 4. Draw Graph Nodes
+      // 4. Draw Graph Nodes (viewport culled)
       for (const node of nodes) {
+        const drawRadius = node.radius * nodeSizeMultiplier;
+        if (
+          node.x + drawRadius < viewMinX ||
+          node.x - drawRadius > viewMaxX ||
+          node.y + drawRadius < viewMinY ||
+          node.y - drawRadius > viewMaxY
+        ) {
+          continue;
+        }
         const matchesSearch = isNodeMatchingSearch(node);
         const matchesFilter = isNodeMatchingFilter(node);
         const isHovered = hoveredNode?.id === node.id;
@@ -1210,8 +1615,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         }
 
         ctx.globalAlpha = effectiveOpacity;
-
-        const drawRadius = node.radius * nodeSizeMultiplier;
 
         // Glowing Aura for Hovered / Selected / Searched / Root Nodes
         if (node.id === 'root-nucleus') {
@@ -1237,25 +1640,46 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           ctx.stroke();
         }
 
-        // Solid Node Circle
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, drawRadius, 0, Math.PI * 2);
-        ctx.fillStyle = node.color;
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 1.0 / zoomRef.current;
-        ctx.stroke();
-
-        if (node.type === 'folder') {
+        // Solid Node Circle (or dashed summary ring for collapsed large-folder clusters)
+        if (node.type === 'cluster') {
+          const isTreeCluster = node.name.includes(' Tree (');
+          const ringColor = isTreeCluster ? '#f59e0b' : '#38bdf8';
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(node.x, node.y, drawRadius * 0.35, 0, Math.PI * 2);
-          ctx.fillStyle = '#ffffff';
+          ctx.arc(node.x, node.y, drawRadius, 0, Math.PI * 2);
+          ctx.fillStyle = node.color;
           ctx.fill();
+          ctx.setLineDash([3 * invZoom, 2.5 * invZoom]);
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = 1.4 * invZoom;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = `700 ${10 / Math.sqrt(zoomRef.current)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = ringColor;
+          ctx.fillText(isTreeCluster ? '⊞' : '+', node.x, node.y + 0.5);
+        } else {
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, drawRadius, 0, Math.PI * 2);
+          ctx.fillStyle = node.color;
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = 1.0 / zoomRef.current;
+          ctx.stroke();
+
+          if (node.type === 'folder') {
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, drawRadius * 0.35, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+          }
         }
 
         // 5. Draw Label Text (zoom-aware decluttering for small file nodes)
-        const isPriorityNode = isHovered || isSelected || (isSearching && matchesSearch) || node.id === 'root-nucleus' || node.type === 'folder';
+        const isPriorityNode = isHovered || isSelected || (isSearching && matchesSearch) || node.id === 'root-nucleus' || node.type === 'folder' || node.type === 'cluster';
         const shouldShowLabel = (showLabels && (zoomRef.current >= 0.6 || isPriorityNode)) || isHovered || isSelected || (isSearching && matchesSearch) || node.id === 'root-nucleus';
 
         if (shouldShowLabel && effectiveOpacity > 0.3) {
@@ -1309,7 +1733,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
     };
-  }, [viewMode, isPhysicsRunning, nodeSizeMultiplier, linkDistance, repulsionStrength, showLabels, fadeUnconnected, dashSearch, hoveredNode, selectedNode, isNodeMatchingFilter, isNodeMatchingSearch]);
+  }, [isActive, viewMode, isPhysicsRunning, nodeSizeMultiplier, linkDistance, repulsionStrength, showLabels, fadeUnconnected, dashSearch, hoveredNode, selectedNode, isNodeMatchingFilter, isNodeMatchingSearch]);
 
   // Canvas Mouse & Gesture Handlers
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -1328,9 +1752,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     });
 
     if (clicked) {
+      mouseDownNodeRef.current = { node: clicked, x: e.clientX, y: e.clientY };
       draggedNodeRef.current = clicked;
       setSelectedNode(clicked);
     } else {
+      mouseDownNodeRef.current = null;
       isPanningRef.current = true;
       startPanRef.current = { x: e.clientX - panRef.current.x, y: e.clientY - panRef.current.y };
       setSelectedNode(null);
@@ -1374,9 +1800,25 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     setHoveredNode(hovered || null);
   };
 
-  const handleCanvasMouseUp = () => {
+  const handleCanvasMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const downInfo = mouseDownNodeRef.current;
+    mouseDownNodeRef.current = null;
     draggedNodeRef.current = null;
     isPanningRef.current = false;
+
+    if (downInfo && downInfo.node.type === 'cluster') {
+      const movedDist = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y);
+      if (movedDist < 6) {
+        const targetParentId = downInfo.node.parentId || 'root-nucleus';
+        setExpandedClusterIds((prev) => {
+          const next = new Set(prev);
+          next.add(targetParentId);
+          return next;
+        });
+        setSelectedNode(null);
+        setHoveredNode(null);
+      }
+    }
   };
 
   const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -1539,6 +1981,122 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <Command size={9} />F
             </span>
           )}
+
+          {viewMode === '2d' && trimmedDashSearch.length > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                width: 340,
+                maxWidth: '85vw',
+                maxHeight: 300,
+                overflowY: 'auto',
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 10,
+                boxShadow: 'var(--shadow-lg)',
+                zIndex: 50,
+                padding: 6,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '4px 8px 6px',
+                  fontSize: '0.68rem',
+                  color: 'var(--text-dim)',
+                  borderBottom: '1px solid var(--border-color)',
+                  marginBottom: 4
+                }}
+              >
+                <span>
+                  {graphSearchMatches.total === 0
+                    ? 'No matching files or folders'
+                    : `${graphSearchMatches.total} ${graphSearchMatches.total === 1 ? 'match' : 'matches'} · paths opened`}
+                </span>
+                {graphSearchMatches.total > 60 && <span>Showing top 60</span>}
+              </div>
+
+              {graphSearchMatches.items.map((item) => {
+                const isFolder = item.type === 'folder';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => {
+                      const matchNode = nodesRef.current.find((n) => n.id === item.id);
+                      if (matchNode) setHoveredNode(matchNode);
+                    }}
+                    onMouseLeave={() => setHoveredNode(null)}
+                    onClick={() => {
+                      if (isFolder) {
+                        const matchNode = nodesRef.current.find((n) => n.id === item.id);
+                        if (matchNode) {
+                          handleFocusNode(matchNode);
+                        } else {
+                          setGraphFolderBreadcrumb([item]);
+                        }
+                      } else {
+                        handleOpen(item);
+                      }
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      width: '100%',
+                      padding: '6px 8px',
+                      borderRadius: 7,
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--text-main)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      fontSize: '0.76rem'
+                    }}
+                    className="minimal-menu-item"
+                  >
+                    {isFolder ? (
+                      <Folder size={13} style={{ color: 'var(--accent-amber)', flexShrink: 0 }} />
+                    ) : (
+                      <FileText size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          fontWeight: 500,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}
+                      >
+                        {item.name}
+                      </div>
+                      {item.path && (
+                        <div
+                          style={{
+                            fontSize: '0.66rem',
+                            color: 'var(--text-dim)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}
+                        >
+                          {item.path}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right: Segmented View Switcher & Compact Actions */}
@@ -1552,6 +2110,29 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               border: '1px solid var(--border-color)'
             }}
           >
+            <button
+              type="button"
+              onClick={() => setViewMode('terminal')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '4px 10px',
+                borderRadius: 999,
+                background: viewMode === 'terminal' ? 'color-mix(in srgb, var(--text-main) 14%, var(--bg-surface-elevated))' : 'transparent',
+                border: 'none',
+                boxShadow: viewMode === 'terminal' ? 'inset 0 0 0 1px color-mix(in srgb, var(--text-main) 18%, transparent)' : 'none',
+                color: viewMode === 'terminal' ? 'var(--text-main)' : 'var(--text-muted)',
+                fontSize: '0.73rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Terminal size={12} />
+              <span>Terminal</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setViewMode('2d')}
@@ -1844,6 +2425,31 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* ────────────────── MAIN CONTENT WORKSPACE (GRAPH vs SUMMARY) ────────────────── */}
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden', width: '100%', height: '100%' }} ref={containerRef}>
         
+        {/* Keep VaultTerminal mounted across view/tab switches so PTY sessions & output persist until cleared */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            paddingTop: 52,
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--bg-main)',
+            opacity: viewMode === 'terminal' ? 1 : 0,
+            visibility: viewMode === 'terminal' ? 'visible' : 'hidden',
+            pointerEvents: viewMode === 'terminal' ? 'auto' : 'none',
+            zIndex: viewMode === 'terminal' ? 2 : 0,
+          }}
+        >
+          <VaultTerminal
+            key={mainDir?.path || 'no-vault'}
+            vaultPath={mainDir?.path}
+            vaultName={mainDir?.name}
+            isActive={isActive && viewMode === 'terminal'}
+          />
+        </div>
+
         {viewMode === '2d' ? (
           <>
             {/* Fullscreen 2D Vector Graph Canvas */}
@@ -2096,10 +2702,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </div>
             )}
           </>
-        ) : (
+        ) : viewMode === 'grid' ? (
           /* ───────────── EXECUTIVE SUMMARY & ANALYTICS WORKSPACE ───────────── */
-          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: '74px 28px 36px', display: 'flex', flexDirection: 'column', gap: 20, background: 'var(--bg-main)', color: 'var(--text-main)' }}>
-            <div style={{ maxWidth: 1360, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: '74px 16px 32px', display: 'flex', flexDirection: 'column', gap: 20, background: 'var(--bg-main)', color: 'var(--text-main)' }}>
+            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 18 }}>
 
               {/* Executive Vault Header Banner */}
               <div style={{
@@ -2594,9 +3200,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
             </div>
           </div>
-        )}
+        ) : null}
 
       </div>
     </div>
   );
-};
+});
