@@ -90,8 +90,8 @@ function buildMarkdownTheme(fontSize: number) {
       borderLeftColor: 'var(--primary)',
       borderLeftWidth: '2px',
     },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'rgba(99, 102, 241, 0.32)',
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+      backgroundColor: 'rgba(59, 130, 246, 0.28)',
     },
     '.cm-activeLine': {
       backgroundColor: 'rgba(128, 128, 128, 0.06)',

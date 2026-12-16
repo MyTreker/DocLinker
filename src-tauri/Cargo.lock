@@ -7096,18 +7096,6 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "hayro-cmap"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "hayro-postscript"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "linesweeper"
-version = "0.5.0"
-
-[[patch.unused]]
 name = "craft-font-store"
 version = "0.1.0"
 
@@ -7118,3 +7106,15 @@ version = "0.1.0"
 [[patch.unused]]
 name = "craft-ppt-binary"
 version = "0.1.0"
+
+[[patch.unused]]
+name = "hayro-cmap"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "hayro-postscript"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "linesweeper"
+version = "0.5.0"

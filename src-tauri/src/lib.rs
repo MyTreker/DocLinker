@@ -222,7 +222,35 @@ fn classify_file_type(ext: &str) -> &'static str {
 fn is_watched_text_ext(ext: &str) -> bool {
     matches!(
         ext,
-        "md" | "markdown" | "txt" | "json" | "js" | "ts" | "py" | "css" | "html" | "csv"
+        "md" | "markdown"
+            | "txt"
+            | "log"
+            | "json"
+            | "js"
+            | "jsx"
+            | "ts"
+            | "tsx"
+            | "py"
+            | "ipynb"
+            | "rs"
+            | "java"
+            | "c"
+            | "cpp"
+            | "h"
+            | "hpp"
+            | "css"
+            | "html"
+            | "xml"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "sql"
+            | "sh"
+            | "csv"
+            | "tsv"
+            | "yt"
+            | "ytvd"
+            | "ytpy"
     )
 }
 
@@ -1560,16 +1588,25 @@ fn build_external_file_item(path: &Path) -> Option<FileItem> {
 }
 
 #[tauri::command]
-fn get_launch_files() -> Vec<FileItem> {
+fn get_launch_files(app: AppHandle, state: State<AppState>) -> Vec<FileItem> {
     let mut items = Vec::new();
+    let mut watched_dir: Option<PathBuf> = None;
     for arg in std::env::args().skip(1) {
         if arg.starts_with('-') {
             continue;
         }
         let p = Path::new(&arg);
         if let Some(item) = build_external_file_item(p) {
+            if watched_dir.is_none() {
+                if let Some(parent) = Path::new(&item.full_path).parent() {
+                    watched_dir = Some(parent.to_path_buf());
+                }
+            }
             items.push(item);
         }
+    }
+    if let Some(dir) = watched_dir {
+        setup_vault_watcher(&app, &state, &dir);
     }
     items
 }

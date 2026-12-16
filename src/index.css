@@ -8080,13 +8080,22 @@ body.is-resizing-active .ai-chat-messages {
 
 
 
-/* ── Premium High-Visibility Text Selection Highlight ── */
+/* ── High-Contrast Text Selection Highlight ── */
 .markdown-viewer-container ::selection,
 .markdown-body ::selection,
 .viewer-editor-textarea::selection {
-  background: rgba(99, 102, 241, 0.45) !important;
-  color: #ffffff !important;
-  text-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+  background: rgba(59, 130, 246, 0.34) !important;
+  color: inherit !important;
+}
+
+[data-theme="light"] .markdown-viewer-container ::selection,
+[data-theme="light"] .markdown-body ::selection,
+[data-theme="light"] .viewer-editor-textarea::selection,
+[data-theme="sepia"] .markdown-viewer-container ::selection,
+[data-theme="sepia"] .markdown-body ::selection,
+[data-theme="sepia"] .viewer-editor-textarea::selection {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #0f172a !important;
 }
 
 /* ── Clean & Simple Markdown Overrides (Zero Hover Animations & Transforms) ── */
@@ -8120,15 +8129,28 @@ body.is-resizing-active .ai-chat-messages {
 }
 
 /* ── Selection Quick Toolbar Styles ── */
-/* ── Premium High-Visibility Text Selection Highlight ── */
+/* ── High-Contrast Text Selection Highlight ── */
 .viewer-shell ::selection,
 .markdown-source-textarea::selection,
 .preview-pane ::selection,
 .rendered-markdown ::selection,
 .markdown-body ::selection {
-  background: rgba(99, 102, 241, 0.45) !important;
-  color: #ffffff !important;
-  text-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+  background: rgba(59, 130, 246, 0.34) !important;
+  color: inherit !important;
+}
+
+[data-theme="light"] .viewer-shell ::selection,
+[data-theme="light"] .markdown-source-textarea::selection,
+[data-theme="light"] .preview-pane ::selection,
+[data-theme="light"] .rendered-markdown ::selection,
+[data-theme="light"] .markdown-body ::selection,
+[data-theme="sepia"] .viewer-shell ::selection,
+[data-theme="sepia"] .markdown-source-textarea::selection,
+[data-theme="sepia"] .preview-pane ::selection,
+[data-theme="sepia"] .rendered-markdown ::selection,
+[data-theme="sepia"] .markdown-body ::selection {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #0f172a !important;
 }
 
 /* Container overlay layer - fixed, pass-through pointer events */

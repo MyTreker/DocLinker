@@ -90,6 +90,34 @@ npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 
 The installer is generated at `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`.
 
+### Build Linux Installer (`.deb` / `.AppImage`)
+
+On Ubuntu / Debian, install the Tauri v2 Linux system dependencies (alongside Node.js 18+ and Rust via `rustup`):
+
+```bash
+sudo apt update && sudo apt install -y \
+  libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev \
+  librsvg2-dev patchelf pkg-config
+```
+
+Then clone and build the Linux packages:
+
+```bash
+git clone https://github.com/tott1o/noDir.git
+cd noDir
+npm install
+npm run build
+npm run tauri:build -- --ignore-version-mismatches --bundles deb,appimage
+```
+
+Outputs are generated in:
+- `.deb`: `src-tauri/target/release/bundle/deb/`
+- `.AppImage`: `src-tauri/target/release/bundle/appimage/`
+- Binary: `src-tauri/target/release/nodir`
+
+*(On low-RAM machines/VMs, add `CARGO_BUILD_JOBS=2` before `npm run tauri:build` to avoid out-of-memory linker/compiler kills.)*
+
 ---
 
 ## Project Structure
