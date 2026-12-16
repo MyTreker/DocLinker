@@ -1,13 +1,13 @@
-# noDir v1.0.0 Release Notes
+# noDir v1.1.0 Release Notes
 
-**Windows Installer:** `noDir_1.0.0_x64-setup.exe` (~30.04 MB, `src-tauri/target/release/bundle/nsis/`)  
+**Windows Installer:** `noDir_1.1.0_x64-setup.exe` (~30.04 MB, `src-tauri/target/release/bundle/nsis/`)  
 **Links:** [Website](https://tott1o.github.io/noDir/) · [User Guide](https://tott1o.github.io/noDir/guide/) · [Screenshots](https://tott1o.github.io/noDir/screenshots/) · [Docs](https://tott1o.github.io/noDir/docs/)
 
 ---
 
 ## Overview
 
-**noDir v1.0.0** is the initial public release of **noDir**, a local-first desktop workspace and multi-format file viewer/editor built with **Tauri v2**, **Rust**, **React**, and **TypeScript**. Open any regular folder on disk to read, edit, and organize notes, code, Jupyter notebooks, PDFs, Office documents, spreadsheets, and media in one native Windows app.
+**noDir v1.1.0** introduces an interactive PTY workspace terminal with full agent CLI support, large-folder & multi-tab performance optimizations, expanded code file badges, and all native Rust document, spreadsheet, notebook, and media viewers in one local-first desktop app.
 
 ---
 
@@ -25,7 +25,7 @@
 
 ## Quick Install (Windows 10 / 11 64-bit)
 
-1. Download and run **`noDir_1.0.0_x64-setup.exe`** from [GitHub Releases](https://github.com/tott1o/noDir/releases/latest).
+1. Download and run **`noDir_1.1.0_x64-setup.exe`** from [GitHub Releases](https://github.com/tott1o/noDir/releases/latest).
 2. Open any local folder as your workspace, or right-click a supported file in File Explorer and choose **Open with → noDir**.
 
 *(Requires Windows 10/11 64-bit and Microsoft Edge WebView2 Runtime. Optional: Python 3 on `PATH` for `.ipynb` execution.)*

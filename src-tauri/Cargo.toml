@@ -1,6 +1,6 @@
 [package]
 name = "nodir"
-version = "1.0.0"
+version = "1.1.0"
 description = "College Academic Note and Reference Manager"
 authors = ["noDir"]
 edition = "2021"

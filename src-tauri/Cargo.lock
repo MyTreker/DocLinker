@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "nodir"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "craft-csv",
@@ -7195,18 +7195,6 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "craft-font-store"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "craft-mime"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "craft-ppt-binary"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "hayro-cmap"
 version = "0.1.0"
 
@@ -7217,3 +7205,15 @@ version = "0.1.0"
 [[patch.unused]]
 name = "linesweeper"
 version = "0.5.0"
+
+[[patch.unused]]
+name = "craft-font-store"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "craft-mime"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "craft-ppt-binary"
+version = "0.1.0"

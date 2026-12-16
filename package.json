@@ -1,7 +1,7 @@
 {
   "name": "nodir",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "College Academic Note and Reference Manager",
   "author": "noDir",
   "type": "module",
