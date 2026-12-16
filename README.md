@@ -41,8 +41,10 @@ Most note apps lock your files in a proprietary database or force you to switch 
 **noDir** opens **any regular folder on your disk** and renders everything natively inside one lightweight (~30 MB) desktop app:
 
 - **Zero Lock-In & 100% Offline:** Your files stay plain `.md`, `.pdf`, `.docx`, `.ipynb`, `.py`, and media files on disk — no accounts, no cloud sync, no hidden database.
+- **Interactive PTY Terminal & Agent CLIs:** Built-in `@xterm/xterm` + ConPTY/PTY workspace terminal (`bash` & `pwsh`) with on-demand `Start`/`Stop`, persistent sessions across views/tabs, and full interactive support for CLI agents (`claude`, `gemini`, `codex`, `agy`, etc.).
 - **Live Sync with AI Agents & Editors:** Built-in recursive Rust file watcher reloads open Markdown, code, and notebook files automatically when edited externally (even when launched directly from File Explorer).
 - **Pure-Rust Document Engines:** Native high-DPI PDF (`hayro`), Word (`wordcraft`), PowerPoint (`deckcraft`), and Excel/CSV (`craft-xlsx`) viewers — no external Office installation required.
+- **Scales to Large Folders & Many Tabs:** Cluster-summarized 2D Knowledge Graph for large directories, debounced search, and LRU-windowed tab mounting for smooth navigation.
 - **Multi-Window & Split Screen:** Detach tabs across windows, compare notes side-by-side (`Ctrl+\`), zoom with trackpad pinch, and switch between `full-black`, `dark`, `sepia`, and `light` themes.
 
 ---
@@ -67,7 +69,7 @@ Most note apps lock your files in a proprietary database or force you to switch 
 | **PDF** | `.pdf` | Pure-Rust `hayro` engine, high-DPI zoom, drag-to-copy text layer, full-document search highlights, page memory |
 | **Word & Slides** | `.docx`, `.doc`, `.pptx`, `.ppt`, `.odp` | Native `wordcraft` & `deckcraft` renderers, text selection, search, Fullscreen Slideshow mode |
 | **Spreadsheets** | `.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv` | Fast Rust-parsed multi-sheet grids (`craft-xlsx` / `craft-csv`), cell inspector, CSV export |
-| **Code & Terminal** | `.py`, `.ts`, `.tsx`, `.rs`, `.cpp`, `.json`, ... | CodeMirror 6 IDE (15+ languages), one-click run, integrated shell terminal |
+| **Code & Terminal** | `.py`, `.ts`, `.tsx`, `.jsx`, `.rs`, `.c`, `.cpp`, `.json`, `.gitignore`, ... | CodeMirror 6 IDE with language-specific file badges, one-click run, resizable integrated terminal with `Tab` completion, plus full-width PTY Dashboard Terminal |
 | **Jupyter** | `.ipynb` | Persistent local Python kernel execution, inline matplotlib plots, rendered LaTeX equations |
 | **YouTube Notes** | `.yt`, `.ytvd`, `.ytpy` | Local JSON video & playlist study notes with auto-advance and speed controls |
 | **Audio, Video & Images** | `.mp3`, `.flac`, `.mp4`, `.mkv`, `.png`, `.svg` | Spinning CD Audio Player (A–B loop, sleep timer, Windows media controls), Video Player, zoomable Image gallery |

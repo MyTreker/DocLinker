@@ -1,6 +1,6 @@
 # noDir v1.0.0 Release Notes
 
-**Windows Installer:** `noDir_1.0.0_x64-setup.exe` (~29.85 MB, `src-tauri/target/release/bundle/nsis/`)  
+**Windows Installer:** `noDir_1.0.0_x64-setup.exe` (~30.04 MB, `src-tauri/target/release/bundle/nsis/`)  
 **Links:** [Website](https://tott1o.github.io/noDir/) · [User Guide](https://tott1o.github.io/noDir/guide/) · [Screenshots](https://tott1o.github.io/noDir/screenshots/) · [Docs](https://tott1o.github.io/noDir/docs/)
 
 ---
@@ -16,9 +16,10 @@
 - **Local-First Workspace:** Open any folder on disk without proprietary databases or cloud lock-in, with vault search, sorting, starred files, 2-pane split view (`Ctrl+\`), detachable multi-window tabs, 4 themes (`full-black`, `dark`, `sepia`, `light`), and non-copyable UI chrome.
 - **Markdown & Text (`.md`, `.markdown`, `.txt`):** Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams (plus fullscreen pan/zoom modal), saved font scaling, live Outline TOC, and offline Read Aloud TTS.
 - **Native Rust Document & Spreadsheet Viewers:** Pure-Rust PDF (`hayro`), Word (`wordcraft`), PowerPoint (`deckcraft` + Fullscreen Slideshow), and Excel/CSV (`craft-xlsx` / `craft-csv`) viewers with high-DPI zoom, selectable text, and search.
-- **Code Editor & Jupyter Notebooks:** CodeMirror 6 editor with an integrated desktop shell terminal and a persistent local Python kernel for running `.ipynb` cells and inline matplotlib plots.
+- **Interactive PTY Terminal & Agent CLI Support:** Full-width Dashboard PTY terminal (`portable-pty` + `@xterm/xterm`) supporting `bash` and `pwsh`, on-demand `Start`/`Stop`, persistent sessions across views and tabs, and interactive agent CLIs (`claude`, `gemini`, `codex`, `agy`).
+- **Code Editor & Jupyter Notebooks:** CodeMirror 6 editor covering web, systems, config, and dotfile formats with color-coded badges, a resizable integrated terminal with `Tab` completion, and a persistent local Python kernel for running `.ipynb` cells and inline matplotlib plots.
 - **Media & YouTube Notes:** Minimal CD Audio Player (album art extraction, A–B loop, sleep timer), Video Player, zoomable Image/SVG viewer, JSON `.yt` lecture playlists, and Windows Quick Settings media controls active during audio/video playback.
-- **2D Vault Graph & Windows Integration:** Radial 2D knowledge graph, Summary analytics dashboard, Large-Icon Folder Explorer, custom File Explorer icons, and single-file launch (`Open with → noDir`).
+- **2D Vault Graph, Summary & Large-Folder Optimization:** Terminal → Graph → Summary Dashboard workspace, cluster-summarized 2D knowledge graph for large folders, LRU-windowed tab mounting, Large-Icon Folder Explorer, custom File Explorer icons, and single-file launch (`Open with → noDir`).
 
 ---
 
