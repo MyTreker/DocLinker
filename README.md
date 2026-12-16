@@ -1,98 +1,125 @@
-<p align="center">
-  <img src="nodirlogo.png" alt="noDir Logo" width="128" />
-</p>
+<div align="center">
+  <img src="nodirlogo.png" alt="noDir Logo" width="120" />
 
-<h1 align="center">noDir</h1>
+  <h1>noDir</h1>
 
-<p align="center">
-  <strong>A fast, local-first desktop workspace and multi-format file viewer.</strong><br />
-  Open any folder on disk to read, edit, and organize Markdown notes, code, Jupyter notebooks, PDFs, Office documents, spreadsheets, media, and a 2D knowledge graph — built with <strong>Tauri v2</strong>, <strong>Rust</strong>, <strong>React</strong>, and <strong>TypeScript</strong>.
-</p>
+  <p>
+    <strong>One local folder. Every file, native.</strong><br />
+    A fast, local-first desktop workspace and multi-format viewer for Markdown notes, code, Jupyter notebooks, PDFs, Office docs, spreadsheets, media, and 2D knowledge graphs — built with <strong>Tauri v2</strong> &amp; <strong>Rust</strong>.
+  </p>
 
-<p align="center">
-  <a href="https://tott1o.github.io/noDir/">Website</a> ·
-  <a href="https://tott1o.github.io/noDir/guide/">User Guide</a> ·
-  <a href="https://tott1o.github.io/noDir/screenshots/">Screenshots</a> ·
-  <a href="https://tott1o.github.io/noDir/docs/">Docs</a> ·
-  <a href="https://github.com/tott1o/noDir/releases/latest">Releases</a>
-</p>
+  <p>
+    <a href="https://github.com/tott1o/noDir/releases/latest"><img src="https://img.shields.io/github/v/release/tott1o/noDir?style=flat-square&color=6366f1&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/tott1o/noDir/releases"><img src="https://img.shields.io/github/downloads/tott1o/noDir/total?style=flat-square&color=10b981&label=Downloads" alt="Downloads" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/Built%20with-Tauri%20v2%20%2B%20Rust-orange?style=flat-square" alt="Tauri v2 + Rust" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0ea5e9?style=flat-square" alt="Platform Windows and Linux" />
+  </p>
 
-<p align="center">
-  <img src="website/public/screenshots/dashboard-graph.png" alt="noDir Workspace and 2D Knowledge Graph" width="900" />
-</p>
+  <p>
+    <a href="https://tott1o.github.io/noDir/"><strong>Website</strong></a> ·
+    <a href="https://tott1o.github.io/noDir/guide/"><strong>User Guide</strong></a> ·
+    <a href="https://tott1o.github.io/noDir/screenshots/"><strong>Screenshots</strong></a> ·
+    <a href="https://tott1o.github.io/noDir/docs/"><strong>Docs</strong></a> ·
+    <a href="https://github.com/tott1o/noDir/issues/new?template=bug_report.md"><strong>Report Bug</strong></a> ·
+    <a href="https://github.com/tott1o/noDir/issues/new?template=feature_request.md"><strong>Request Feature</strong></a>
+  </p>
+</div>
 
----
+<br />
 
-## What is noDir?
-
-**noDir** turns any regular folder on your computer into a unified study and work environment without proprietary databases, cloud accounts, or file lock-in. Your files stay plain `.md`, `.pdf`, `.docx`, `.ipynb`, `.py`, and media files on disk.
-
-It pairs a fast Markdown reader/editor (KaTeX math, Mermaid diagrams, Outline TOC, offline Read Aloud) with native Rust document engines, a CodeMirror 6 editor with an integrated terminal, a local Python Jupyter runner, media players, and a 2D link graph — all in a ~30 MB Windows desktop app.
-
----
-
-## Features
-
-### Workspace & Navigation
-- **Zero-Lock Local Folders**: Open any directory directly from disk with vault search, sorting (`Name` / `Date` / `Type`), starred files, and native OS drag-and-drop.
-- **Multi-Window Tabs & Split View**: Detach tabs into separate windows, use 2-pane split screen (`Ctrl+\`), switch files with `Ctrl+K` or `Ctrl+1..9`, and zoom with trackpad pinch.
-- **Windows Integration**: Custom file-type icons in File Explorer, single-file launch (`Open with → noDir`) without overwriting saved vault tabs, and 4 themes (`full-black`, `dark`, `sepia`, `light`).
-
-### Notes & Documents
-- **Markdown (`.md`, `.markdown`) & Text (`.txt`, `.log`)**: Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams (with fullscreen pan/zoom modal), saved font scaling, live Outline TOC, and offline Read Aloud TTS.
-- **PDF (`.pdf`)**: Pure-Rust `hayro` renderer with high-DPI zoom, drag-to-copy text selection, full-document search highlights, and per-file page memory.
-- **Word (`.docx`, `.doc`) & PowerPoint (`.pptx`, `.ppt`, `.odp`)**: Native `wordcraft` and `deckcraft` renderers with selectable text, search, and Fullscreen Slideshow mode.
-- **Excel & CSV (`.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv`)**: Rust-parsed multi-sheet tables (`craft-xlsx`, `craft-csv`) with a cell inspector and CSV export.
-
-### Code, Notebooks & Media
-- **Code Editor & Terminal**: CodeMirror 6 syntax highlighting for 15+ languages with one-click execution and an integrated desktop shell terminal.
-- **Jupyter Notebooks (`.ipynb`)**: Persistent local Python kernel for running cells, viewing inline matplotlib plots, and rendering LaTeX equations.
-- **YouTube Notes (`.yt`, `.ytvd`, `.ytpy`)**: Save single lecture videos or playlists as local JSON files with auto-advance and playback speed control.
-- **Audio, Video & Images**: Minimal CD Audio Player (album art extraction, A–B loop, sleep timer, Windows media controls during playback), distraction-free Video Player, and zoomable Image/SVG viewer.
-- **2D Vault Graph & Summary**: Radial knowledge graph of folders and `[[wiki-links]]`, Large-Icon Folder Explorer, and storage/file-type analytics.
+<div align="center">
+  <img src="website/public/screenshots/markdown-katex-math.png" alt="noDir Markdown KaTeX Math & Notes" width="900" />
+</div>
 
 ---
 
-## Tech Stack
+## Why noDir?
 
-- **Desktop Shell & Backend**: Tauri v2, Rust (`hayro`, `wordcraft-*`, `deckcraft-*`, `craft-*`, `notify`, `drag`)
-- **Frontend**: React, TypeScript, Vite, CodeMirror 6, KaTeX, Mermaid, Lucide Icons
-- **Website**: Next.js static site in `website/`
+Most note apps lock your files in a proprietary database or force you to switch between five different apps to read a textbook PDF, edit Markdown, run a Python notebook, or open slides.
+
+**noDir** opens **any regular folder on your disk** and renders everything natively inside one lightweight (~30 MB) desktop app:
+
+- **Zero Lock-In & 100% Offline:** Your files stay plain `.md`, `.pdf`, `.docx`, `.ipynb`, `.py`, and media files on disk — no accounts, no cloud sync, no hidden database.
+- **Live Sync with AI Agents & Editors:** Built-in recursive Rust file watcher reloads open Markdown, code, and notebook files automatically when edited externally (even when launched directly from File Explorer).
+- **Pure-Rust Document Engines:** Native high-DPI PDF (`hayro`), Word (`wordcraft`), PowerPoint (`deckcraft`), and Excel/CSV (`craft-xlsx`) viewers — no external Office installation required.
+- **Multi-Window & Split Screen:** Detach tabs across windows, compare notes side-by-side (`Ctrl+\`), zoom with trackpad pinch, and switch between `full-black`, `dark`, `sepia`, and `light` themes.
 
 ---
 
-## Getting Started
+## Sneak Peek
 
-### Prerequisites
-- **Node.js** 18+ and **npm**
-- **Rust** stable toolchain (`cargo`)
-- **Windows**: Microsoft Edge WebView2 Runtime & MSVC C++ Build Tools
+| Markdown + KaTeX & Mermaid | 2-Pane Split PDF & Notes |
+| :---: | :---: |
+| <img src="website/public/screenshots/markdown-mermaid-diagram.png" alt="Mermaid Diagrams in Markdown" width="420" /> | <img src="website/public/screenshots/pdf-split-screen.png" alt="2-Pane Split Screen PDF and Notes" width="420" /> |
+| **Working Jupyter Notebooks (`.ipynb`)** | **2D Vault Knowledge Graph** |
+| <img src="website/public/screenshots/jupyter-notebook-plot.png" alt="Jupyter Notebook with Matplotlib Plot" width="420" /> | <img src="website/public/screenshots/dashboard-graph.png" alt="2D Vault Knowledge Graph" width="420" /> |
 
-### Run Locally
+> See all 25+ views in the **[Screenshots Gallery](https://tott1o.github.io/noDir/screenshots/)**.
+
+---
+
+## Supported Formats
+
+| Category | Formats | Built-in Capabilities |
+| :--- | :--- | :--- |
+| **Markdown & Text** | `.md`, `.markdown`, `.txt`, `.log` | Preview/Split/Edit, offline KaTeX math, Mermaid diagrams + pan/zoom modal, Outline TOC, offline Read Aloud TTS |
+| **PDF** | `.pdf` | Pure-Rust `hayro` engine, high-DPI zoom, drag-to-copy text layer, full-document search highlights, page memory |
+| **Word & Slides** | `.docx`, `.doc`, `.pptx`, `.ppt`, `.odp` | Native `wordcraft` & `deckcraft` renderers, text selection, search, Fullscreen Slideshow mode |
+| **Spreadsheets** | `.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv` | Fast Rust-parsed multi-sheet grids (`craft-xlsx` / `craft-csv`), cell inspector, CSV export |
+| **Code & Terminal** | `.py`, `.ts`, `.tsx`, `.rs`, `.cpp`, `.json`, ... | CodeMirror 6 IDE (15+ languages), one-click run, integrated shell terminal |
+| **Jupyter** | `.ipynb` | Persistent local Python kernel execution, inline matplotlib plots, rendered LaTeX equations |
+| **YouTube Notes** | `.yt`, `.ytvd`, `.ytpy` | Local JSON video & playlist study notes with auto-advance and speed controls |
+| **Audio, Video & Images** | `.mp3`, `.flac`, `.mp4`, `.mkv`, `.png`, `.svg` | Spinning CD Audio Player (A–B loop, sleep timer, Windows media controls), Video Player, zoomable Image gallery |
+
+---
+
+## Quick Start
+
+### End Users (Windows 10 / 11 64-bit)
+
+1. Download **`noDir_1.0.0_x64-setup.exe`** from **[GitHub Releases](https://github.com/tott1o/noDir/releases/latest)**.
+2. Run the installer, then open any local folder — or right-click any supported file in File Explorer and choose **Open with → noDir**.
+
+*(Requires Microsoft Edge WebView2 Runtime. Optional: Python 3 on `PATH` to execute `.ipynb` notebooks.)*
+
+### Quick Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + K` | Quick Vault Search |
+| `Ctrl + \` | Toggle 2-Pane Split Screen |
+| `Ctrl + S` | Save Active File |
+| `Ctrl + 1..9` | Jump to Tab |
+
+---
+
+## Build from Source
+
+Common prerequisites on all platforms: **Node.js** 18+, **npm**, and **Rust & Cargo** (stable toolchain).
 
 ```bash
-# Install dependencies
+git clone https://github.com/tott1o/noDir.git
+cd noDir
 npm install
-
-# Run frontend only
-npm run dev
-
-# Run Tauri desktop app
-npm run tauri -- dev -- --no-default-features
 ```
 
-### Build Windows Installer
+### Build on Windows
+
+**Prerequisites:** Microsoft Edge WebView2 Runtime & MSVC C++ Build Tools.
 
 ```bash
+# Run in development
+npm run tauri -- dev -- --no-default-features
+
+# Build Windows installer (src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe)
 npm run build
 npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 ```
 
-The installer is generated at `src-tauri/target/release/bundle/nsis/noDir_1.0.0_x64-setup.exe`.
+### Build on Linux (Ubuntu / Debian)
 
-### Build Linux Installer (`.deb` / `.AppImage`)
-
-On Ubuntu / Debian, install the Tauri v2 Linux system dependencies (alongside Node.js 18+ and Rust via `rustup`):
+**Prerequisites:**
 
 ```bash
 sudo apt update && sudo apt install -y \
@@ -101,22 +128,16 @@ sudo apt update && sudo apt install -y \
   librsvg2-dev patchelf pkg-config
 ```
 
-Then clone and build the Linux packages:
-
 ```bash
-git clone https://github.com/tott1o/noDir.git
-cd noDir
-npm install
+# Run in development
+npm run tauri -- dev -- --no-default-features
+
+# Build .deb & .AppImage packages (src-tauri/target/release/bundle/)
 npm run build
 npm run tauri:build -- --ignore-version-mismatches --bundles deb,appimage
 ```
 
-Outputs are generated in:
-- `.deb`: `src-tauri/target/release/bundle/deb/`
-- `.AppImage`: `src-tauri/target/release/bundle/appimage/`
-- Binary: `src-tauri/target/release/nodir`
-
-*(On low-RAM machines/VMs, add `CARGO_BUILD_JOBS=2` before `npm run tauri:build` to avoid out-of-memory linker/compiler kills.)*
+*(On low-RAM Linux machines, prefix with `CARGO_BUILD_JOBS=2`.)*
 
 ---
 
@@ -124,23 +145,26 @@ Outputs are generated in:
 
 ```text
 noDir/
-├── .github/            # Issue & PR templates
+├── .github/            # Issue templates, PR checklist & GitHub Pages workflow
 ├── public/             # App icons and static assets
 ├── src/                # React + TypeScript UI and file viewers
-├── src-tauri/          # Rust backend, Tauri config, and native engines (vendor/)
-├── website/            # Next.js website, user guide, screenshots, and docs
-├── CODE_OF_CONDUCT.md
-├── CONTRIBUTING.md
-├── LICENSE             # MIT License
-├── RELEASE_NOTES.md
-├── SECURITY.md
-└── README.md
+├── src-tauri/          # Rust backend, file watcher, SMTC media controls & vendor engines
+├── website/            # Next.js showcase, user guide, screenshots, and docs
+├── CONTRIBUTING.md     # Contribution guidelines
+├── CODE_OF_CONDUCT.md  # Contributor Covenant
+├── SECURITY.md         # Security policy
+└── LICENSE             # MIT License
 ```
 
 ---
 
 ## Contributing & License
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
+Contributions, bug reports, and feature ideas are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) before opening a pull request.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the **[MIT License](LICENSE)**.
+
+<div align="center">
+  <br />
+  <sub>If noDir helps your workflow or studies, consider giving the repo a ⭐!</sub>
+</div>
