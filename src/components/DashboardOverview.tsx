@@ -90,26 +90,26 @@ export interface GraphLink {
   isHighlight?: boolean;
 }
 
-// Obsidian Graph Color Palette
+// Obsidian Constellation Graph Neon Color Palette (each file type has a distinct neon color)
 export const OBSIDIAN_COLORS = {
-  bg: '#0c0e14',
+  bg: '#0d0f17',
   dotGrid: 'rgba(255, 255, 255, 0.035)',
-  rootNucleus: '#38bdf8',   // Vault Core (Cyan Glow)
-  folder: '#f59e0b',        // Folder (Amber Gold)
-  md: '#818cf8',            // Markdown (Obsidian Indigo/Violet)
-  code: '#34d399',          // Code (Emerald Green)
-  ipynb: '#f97316',         // Jupyter Notebook (Solar Orange)
-  pdf: '#fb923c',           // PDF (Sunset Orange)
-  image: '#ec4899',         // Images (Neon Pink)
-  video: '#a855f7',         // Video (Deep Purple)
-  yt: '#f87171',            // YouTube Note (Crimson Red)
-  pptx: '#fbbf24',          // PPTX Presentation (Gold)
-  docx: '#60a5fa',          // Word Document (Blue)
-  csv: '#2dd4bf',           // CSV Spreadsheet (Teal)
-  other: '#94a3b8',         // Other Files (Slate)
-  linkNormal: 'rgba(148, 163, 184, 0.18)',
-  linkHighlight: '#00f0ff',
-  linkDim: 'rgba(255, 255, 255, 0.03)'
+  rootNucleus: '#00f5ff',   // Vault Core (Electric Neon Cyan)
+  folder: '#ffbe0b',        // Folder (Neon Amber Gold)
+  md: '#bf5af2',            // Markdown (Neon Violet)
+  code: '#00ff9d',          // Code (Cyber Mint Green)
+  ipynb: '#ff9f1c',         // Jupyter Notebook (Neon Tangerine)
+  pdf: '#ff4d6d',           // PDF (Neon Coral Crimson)
+  image: '#ff2d95',         // Images (Neon Hot Magenta)
+  video: '#9d4edd',         // Video (Neon Ultraviolet)
+  yt: '#ff0054',            // YouTube Note (Neon Laser Red)
+  pptx: '#f5ef42',          // PPTX Presentation (Neon Lemon)
+  docx: '#3a86ff',          // Word Document (Electric Cobalt Blue)
+  csv: '#00f5d4',           // CSV Spreadsheet (Neon Aqua Teal)
+  other: '#94a3b8',         // Other Files (Cool Slate)
+  linkNormal: 'rgba(148, 163, 184, 0.24)',
+  linkHighlight: '#00f5ff',
+  linkDim: 'rgba(255, 255, 255, 0.04)'
 };
 
 interface SavedGraphSettings {
@@ -577,8 +577,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
       size: 0,
       lastModified: Date.now(),
       connectionsCount: 0,
-      val: 30,
-      radius: 16,
+      val: 24,
+      radius: 9.5,
       color: OBSIDIAN_COLORS.rootNucleus,
       x: 0,
       y: 0,
@@ -677,8 +677,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
         isFavorite: item.isFavorite,
         moduleName: item.moduleName,
         connectionsCount: 0,
-        val: 18,
-        radius: 10,
+        val: 14,
+        radius: pId === 'root-nucleus' ? 6.2 : 4.6,
         color: OBSIDIAN_COLORS.folder,
         x: (Math.random() - 0.5) * 400,
         y: (Math.random() - 0.5) * 400,
@@ -787,8 +787,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
         isFavorite: item.isFavorite,
         moduleName: item.moduleName,
         connectionsCount: 0,
-        val: item.isFavorite ? 10 : 6,
-        radius: item.isFavorite ? 8 : 6,
+        val: item.isFavorite ? 8 : 4,
+        radius: item.isFavorite ? 3.8 : 2.7,
         color: nodeColor,
         x: (Math.random() - 0.5) * 500,
         y: (Math.random() - 0.5) * 500,
@@ -799,7 +799,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
       linkList.push({
         source: pId,
         target: item.id,
-        color: 'rgba(148, 163, 184, 0.25)'
+        color: nodeColor
       });
       }
     }
@@ -844,9 +844,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
         clusterCount: totalOmitted,
         moduleName: parentItem?.name,
         connectionsCount: 0,
-        val: 16,
-        radius: isSubtreeCollapsed ? 12 : 10,
-        color: isSubtreeCollapsed ? 'rgba(245, 158, 11, 0.22)' : 'rgba(56, 189, 248, 0.22)',
+        val: 12,
+        radius: isSubtreeCollapsed ? 7 : 5.8,
+        color: isSubtreeCollapsed ? '#f59e0b' : '#38bdf8',
         x: (Math.random() - 0.5) * 400,
         y: (Math.random() - 0.5) * 400,
         vx: 0,
@@ -891,7 +891,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
     nodeList.forEach(n => {
       n.connectionsCount = connMap.get(n.id) || 0;
       if (n.id !== 'root-nucleus' && n.connectionsCount > 2) {
-        n.radius += Math.min(n.connectionsCount, 6);
+        n.radius += Math.min(n.connectionsCount * 0.28, 3.2);
       }
     });
 
@@ -1463,22 +1463,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
       ctx.fillStyle = themeBg;
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle Background Dot Grid
-      ctx.fillStyle = themeMuted;
-      ctx.globalAlpha = 0.08;
-      const gridSpacing = 32 * zoomRef.current;
-      const offsetX = (panRef.current.x % gridSpacing);
-      const offsetY = (panRef.current.y % gridSpacing);
-
-      for (let gx = offsetX; gx < width; gx += gridSpacing) {
-        for (let gy = offsetY; gy < height; gy += gridSpacing) {
-          ctx.beginPath();
-          ctx.arc(gx, gy, 1.0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.globalAlpha = 1.0;
-
       ctx.save();
       ctx.translate(panRef.current.x, panRef.current.y);
       ctx.scale(zoomRef.current, zoomRef.current);
@@ -1494,15 +1478,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
       const activeConnectedSet = getConnectedNodeIds(activeFocusNode?.id);
       const isSearching = Boolean(dashSearch.trim());
 
-      // 3. Draw Connecting Edges (batched normal edges + viewport culling)
+      // 3. Draw Connecting Edges (cluster-tinted constellation lines + viewport culling)
       const hasFocusOrSearch = Boolean(activeFocusNode || isSearching);
       if (!hasFocusOrSearch) {
-        ctx.beginPath();
-        ctx.strokeStyle = OBSIDIAN_COLORS.linkNormal;
-        ctx.lineWidth = 1.2 * invZoom;
-        ctx.globalAlpha = 0.35;
+        const edgeBatches = new Map<string, GraphLink[]>();
         for (const link of links) {
-          if (!link.sourceNode || !link.targetNode) continue;
+          if (!link.sourceNode || !link.targetNode || link.isHighlight) continue;
           const s = link.sourceNode;
           const t = link.targetNode;
           if (
@@ -1513,17 +1494,32 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
           ) {
             continue;
           }
-          if (link.isHighlight) continue;
-          ctx.moveTo(s.x, s.y);
-          ctx.lineTo(t.x, t.y);
+          const batchColor = link.color || OBSIDIAN_COLORS.linkNormal;
+          let arr = edgeBatches.get(batchColor);
+          if (!arr) {
+            arr = [];
+            edgeBatches.set(batchColor, arr);
+          }
+          arr.push(link);
         }
-        ctx.stroke();
+
+        ctx.lineWidth = 0.85 * invZoom;
+        ctx.globalAlpha = 0.28;
+        for (const [edgeColor, batch] of edgeBatches.entries()) {
+          ctx.beginPath();
+          ctx.strokeStyle = edgeColor;
+          for (const link of batch) {
+            ctx.moveTo(link.sourceNode!.x, link.sourceNode!.y);
+            ctx.lineTo(link.targetNode!.x, link.targetNode!.y);
+          }
+          ctx.stroke();
+        }
 
         // Draw highlighted wiki-link edges
         ctx.beginPath();
-        ctx.strokeStyle = 'rgba(236, 72, 153, 0.65)';
-        ctx.lineWidth = 1.4 * invZoom;
-        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+        ctx.lineWidth = 1.0 * invZoom;
+        ctx.globalAlpha = 0.45;
         for (const link of links) {
           if (!link.isHighlight || !link.sourceNode || !link.targetNode) continue;
           const s = link.sourceNode;
@@ -1616,107 +1612,104 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
 
         ctx.globalAlpha = effectiveOpacity;
 
-        // Glowing Aura for Hovered / Selected / Searched / Root Nodes
-        if (node.id === 'root-nucleus') {
-          const grad = ctx.createRadialGradient(node.x, node.y, drawRadius * 0.5, node.x, node.y, drawRadius * 2.6);
-          grad.addColorStop(0, 'rgba(56, 189, 248, 0.25)');
-          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        // Soft Blurry Neon Radial Glow for Hub / Root / High-Degree Nodes
+        if (node.id === 'root-nucleus' || node.type === 'folder' || node.connectionsCount >= 5) {
+          const glowR = drawRadius * (node.id === 'root-nucleus' ? 4.2 : 3.6);
+          const grad = ctx.createRadialGradient(node.x, node.y, drawRadius * 0.25, node.x, node.y, glowR);
+          grad.addColorStop(0, node.color);
+          grad.addColorStop(0.45, `${node.color}55`);
+          grad.addColorStop(1, `${node.color}00`);
           ctx.beginPath();
-          ctx.arc(node.x, node.y, drawRadius * 2.6, 0, Math.PI * 2);
+          ctx.arc(node.x, node.y, glowR, 0, Math.PI * 2);
           ctx.fillStyle = grad;
+          ctx.globalAlpha = effectiveOpacity * (node.id === 'root-nucleus' ? 0.48 : 0.42);
           ctx.fill();
+          ctx.globalAlpha = effectiveOpacity;
         }
 
         if (isHovered || isSelected || (isSearching && matchesSearch)) {
           ctx.beginPath();
-          ctx.arc(node.x, node.y, drawRadius + 6, 0, Math.PI * 2);
-          ctx.fillStyle = isHovered ? 'rgba(0, 240, 255, 0.22)' : (isSelected ? 'rgba(129, 140, 248, 0.26)' : 'rgba(255, 255, 255, 0.14)');
+          ctx.arc(node.x, node.y, drawRadius + 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = node.color;
+          ctx.globalAlpha = 0.22;
           ctx.fill();
+          ctx.globalAlpha = effectiveOpacity;
 
           ctx.beginPath();
-          ctx.arc(node.x, node.y, drawRadius + 3, 0, Math.PI * 2);
-          ctx.strokeStyle = isHovered ? '#00f0ff' : (isSelected ? themePrimary : themeText);
-          ctx.lineWidth = 1.6 / zoomRef.current;
+          ctx.arc(node.x, node.y, drawRadius + 2.2, 0, Math.PI * 2);
+          ctx.strokeStyle = isHovered ? '#ffffff' : (isSelected ? themePrimary : node.color);
+          ctx.lineWidth = 1.3 / zoomRef.current;
           ctx.stroke();
         }
 
-        // Solid Node Circle (or dashed summary ring for collapsed large-folder clusters)
+        // Solid Node Circle (cluster dashed ring, minimal neon folder circle, root nucleus, or neon file dot)
         if (node.type === 'cluster') {
-          const isTreeCluster = node.name.includes(' Tree (');
-          const ringColor = isTreeCluster ? '#f59e0b' : '#38bdf8';
           ctx.save();
           ctx.beginPath();
           ctx.arc(node.x, node.y, drawRadius, 0, Math.PI * 2);
           ctx.fillStyle = node.color;
+          ctx.globalAlpha = effectiveOpacity * 0.28;
           ctx.fill();
-          ctx.setLineDash([3 * invZoom, 2.5 * invZoom]);
-          ctx.strokeStyle = ringColor;
-          ctx.lineWidth = 1.4 * invZoom;
+          ctx.globalAlpha = effectiveOpacity * 0.85;
+          ctx.setLineDash([2.5 * invZoom, 2 * invZoom]);
+          ctx.strokeStyle = node.color;
+          ctx.lineWidth = 1.15 * invZoom;
           ctx.stroke();
           ctx.restore();
-
-          ctx.font = `700 ${10 / Math.sqrt(zoomRef.current)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = ringColor;
-          ctx.fillText(isTreeCluster ? '⊞' : '+', node.x, node.y + 0.5);
         } else {
           ctx.beginPath();
           ctx.arc(node.x, node.y, drawRadius, 0, Math.PI * 2);
           ctx.fillStyle = node.color;
           ctx.fill();
-
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-          ctx.lineWidth = 1.0 / zoomRef.current;
-          ctx.stroke();
-
-          if (node.type === 'folder') {
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, drawRadius * 0.35, 0, Math.PI * 2);
-            ctx.fillStyle = '#ffffff';
-            ctx.fill();
-          }
         }
 
-        // 5. Draw Label Text (zoom-aware decluttering for small file nodes)
-        const isPriorityNode = isHovered || isSelected || (isSearching && matchesSearch) || node.id === 'root-nucleus' || node.type === 'folder' || node.type === 'cluster';
-        const shouldShowLabel = (showLabels && (zoomRef.current >= 0.6 || isPriorityNode)) || isHovered || isSelected || (isSearching && matchesSearch) || node.id === 'root-nucleus';
+        // 5. Draw Clean Side-Aligned Constellation Labels
+        const isPriorityNode =
+          isHovered ||
+          isSelected ||
+          (isSearching && matchesSearch) ||
+          node.id === 'root-nucleus' ||
+          (node.type === 'folder' && node.parentId === 'root-nucleus') ||
+          node.type === 'cluster';
+        const shouldShowLabel =
+          (showLabels && (zoomRef.current >= 1.15 || isPriorityNode || (node.type === 'folder' && zoomRef.current >= 0.65))) ||
+          isHovered ||
+          isSelected ||
+          (isSearching && matchesSearch) ||
+          node.id === 'root-nucleus';
 
         if (shouldShowLabel && effectiveOpacity > 0.3) {
-          ctx.font = `${isHovered || isSelected ? '600' : '500'} ${11 / Math.sqrt(zoomRef.current)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
+          const fontSize = (isHovered || isSelected || node.id === 'root-nucleus' ? 12 : (node.type === 'folder' ? 11.5 : 10)) / Math.sqrt(zoomRef.current);
+          ctx.font = `${isHovered || isSelected || node.type === 'folder' ? '600' : '500'} ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
 
-          const textY = node.y + drawRadius + 4;
+          const textX = node.x + drawRadius + 6 * invZoom;
+          const textY = node.y;
           const labelText = node.name;
 
           if (isHovered || isSelected) {
             const metrics = ctx.measureText(labelText);
-            const padX = 6;
-            const padY = 3;
-            const textWidth = metrics.width;
-            const textHeight = 12;
-
+            const padX = 5 * invZoom;
+            const padY = 3 * invZoom;
             ctx.fillStyle = themeSurface;
-            ctx.strokeStyle = isHovered ? '#00f0ff' : themePrimary;
-            ctx.lineWidth = 1.0 / zoomRef.current;
-
+            ctx.globalAlpha = 0.88;
             ctx.beginPath();
             ctx.roundRect(
-              node.x - textWidth / 2 - padX,
-              textY - padY,
-              textWidth + padX * 2,
-              textHeight + padY * 2,
-              5
+              textX - padX,
+              textY - fontSize / 2 - padY,
+              metrics.width + padX * 2,
+              fontSize + padY * 2,
+              4 * invZoom
             );
             ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = themeText;
-            ctx.fillText(labelText, node.x, textY);
+            ctx.globalAlpha = effectiveOpacity;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(labelText, textX, textY);
           } else {
-            ctx.fillStyle = node.id === 'root-nucleus' ? '#38bdf8' : (matchesSearch && isSearching ? themeText : themeMuted);
-            ctx.fillText(labelText, node.x, textY);
+            ctx.fillStyle = isPriorityNode ? themeText : themeMuted;
+            ctx.globalAlpha = isPriorityNode ? effectiveOpacity * 0.9 : effectiveOpacity * 0.68;
+            ctx.fillText(labelText, textX, textY);
           }
         }
       }

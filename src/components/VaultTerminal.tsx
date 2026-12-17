@@ -31,7 +31,6 @@ export const VaultTerminal: React.FC<VaultTerminalProps> = React.memo(({
 }) => {
   const [shellMode, setShellMode] = useState<'bash' | 'powershell'>('bash');
   const [status, setStatus] = useState<'idle' | 'starting' | 'running' | 'stopped' | 'exited' | 'error'>('idle');
-  const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -102,7 +101,6 @@ export const VaultTerminal: React.FC<VaultTerminalProps> = React.memo(({
     }
 
     stopSession(false);
-    setHasStarted(true);
 
     const sessionId = `vault_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     sessionIdRef.current = sessionId;
@@ -456,7 +454,7 @@ export const VaultTerminal: React.FC<VaultTerminalProps> = React.memo(({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
             <button
               type="button"
               className="tool-btn"
@@ -466,67 +464,59 @@ export const VaultTerminal: React.FC<VaultTerminalProps> = React.memo(({
               }}
               title="Copy selection or terminal output"
               style={{
-                fontSize: '0.71rem',
+                fontSize: '0.7rem',
                 fontWeight: 500,
-                padding: '4px 10px',
-                borderRadius: 8,
+                padding: '3px 10px',
+                borderRadius: 999,
                 gap: 5,
                 background: 'var(--bg-main)',
                 border: '1px solid var(--border-color)',
-                color: 'var(--text-muted)',
+                color: copied ? '#4ade80' : 'var(--text-muted)',
               }}
             >
-              {copied ? <Check size={11} style={{ color: '#4ade80' }} /> : <Copy size={11} />}
+              {copied ? <Check size={11} /> : <Copy size={11} />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
 
-            {isRunningOrStarting ? (
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
+            <button
+              type="button"
+              className="tool-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isRunningOrStarting) {
                   stopSession(true);
-                }}
-                title="Stop terminal session"
-                style={{
-                  fontSize: '0.71rem',
-                  fontWeight: 600,
-                  padding: '4px 10px',
-                  borderRadius: 8,
-                  gap: 5,
-                  background: 'var(--bg-main)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-main)',
-                }}
-              >
-                <Square size={10} fill="#f75464" style={{ color: '#f75464' }} />
-                <span>Stop</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
+                } else {
                   startSession();
-                }}
-                title="Start terminal session"
-                style={{
-                  fontSize: '0.71rem',
-                  fontWeight: 600,
-                  padding: '4px 10px',
-                  borderRadius: 8,
-                  gap: 5,
-                  background: 'var(--bg-main)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-main)',
-                }}
-              >
-                <Play size={10} fill="#4ade80" style={{ color: '#4ade80' }} />
-                <span>Start</span>
-              </button>
-            )}
+                }
+              }}
+              title={isRunningOrStarting ? 'Stop terminal session' : 'Start terminal session'}
+              style={{
+                fontSize: '0.7rem',
+                fontWeight: 600,
+                padding: '3px 11px',
+                borderRadius: 999,
+                gap: 6,
+                background: isRunningOrStarting
+                  ? 'rgba(247, 84, 100, 0.1)'
+                  : 'rgba(74, 222, 128, 0.12)',
+                border: isRunningOrStarting
+                  ? '1px solid rgba(247, 84, 100, 0.28)'
+                  : '1px solid rgba(74, 222, 128, 0.3)',
+                color: isRunningOrStarting ? '#f75464' : '#4ade80',
+              }}
+            >
+              {isRunningOrStarting ? (
+                <>
+                  <Square size={9} fill="currentColor" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <>
+                  <Play size={9} fill="currentColor" />
+                  <span>Start</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -545,76 +535,13 @@ export const VaultTerminal: React.FC<VaultTerminalProps> = React.memo(({
               {errorMsg}
             </div>
           ) : (
-            <>
-              <div
-                ref={hostRef}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                }}
-              />
-              {!hasStarted && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 14,
-                    background: 'var(--bg-surface)',
-                    zIndex: 5,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => startSession()}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '14px 28px',
-                      borderRadius: 14,
-                      border: '1px solid var(--border-color)',
-                      background: 'var(--bg-surface-elevated)',
-                      color: 'var(--text-main)',
-                      fontSize: '0.96rem',
-                      fontWeight: 600,
-                      letterSpacing: '-0.01em',
-                      cursor: 'pointer',
-                      boxShadow: '0 10px 28px -10px rgba(0, 0, 0, 0.45)',
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 9,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'color-mix(in srgb, var(--primary) 16%, transparent)',
-                        color: 'var(--primary)',
-                      }}
-                    >
-                      <Play size={14} fill="currentColor" />
-                    </span>
-                    <span>Start Terminal</span>
-                  </button>
-                  <span
-                    style={{
-                      fontSize: '0.74rem',
-                      color: 'var(--text-dim)',
-                      fontFamily: "'JetBrains Mono', Consolas, monospace",
-                    }}
-                  >
-                    {shortDir} · {shellMode === 'bash' ? 'bash' : 'pwsh'}
-                  </span>
-                </div>
-              )}
-            </>
+            <div
+              ref={hostRef}
+              style={{
+                width: '100%',
+                height: '100%',
+              }}
+            />
           )}
         </div>
       </div>
