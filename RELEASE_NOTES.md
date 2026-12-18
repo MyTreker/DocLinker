@@ -1,31 +1,36 @@
-# noDir v1.1.0 Release Notes
+# noDir v1.2.0 Release Notes
 
-**Windows Installer:** `noDir_1.1.0_x64-setup.exe` (~30.04 MB, `src-tauri/target/release/bundle/nsis/`)  
+**Windows Installer:** `noDir_1.2.0_x64-setup.exe` (`src-tauri/target/release/bundle/nsis/`)  
 **Links:** [Website](https://tott1o.github.io/noDir/) · [User Guide](https://tott1o.github.io/noDir/guide/) · [Screenshots](https://tott1o.github.io/noDir/screenshots/) · [Docs](https://tott1o.github.io/noDir/docs/)
 
 ---
 
 ## Overview
 
-**noDir v1.1.0** introduces an interactive PTY workspace terminal with full agent CLI support, large-folder & multi-tab performance optimizations, expanded code file badges, and all native Rust document, spreadsheet, notebook, and media viewers in one local-first desktop app.
+**noDir v1.2.0** brings native Windows system clipboard integration (`Ctrl+C` / `Ctrl+X` / `Ctrl+V` compatible with File Explorer), full sidebar Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), multi-tab PTY terminal sessions, keyboard focus-trapped modals, a minimal vault switcher, and a live theme-responsive high-contrast 2D knowledge graph.
 
 ---
 
-## Highlights
+## What's New in v1.2.0
 
-- **Local-First Workspace:** Open any folder on disk without proprietary databases or cloud lock-in, with vault search, sorting, starred files, 2-pane split view (`Ctrl+\`), detachable multi-window tabs, 4 themes (`full-black`, `dark`, `sepia`, `light`), and non-copyable UI chrome.
-- **Markdown & Text (`.md`, `.markdown`, `.txt`):** Preview, Split, and Edit modes with KaTeX math, Mermaid diagrams (plus fullscreen pan/zoom modal), saved font scaling, live Outline TOC, and offline Read Aloud TTS.
-- **Native Rust Document & Spreadsheet Viewers:** Pure-Rust PDF (`hayro`), Word (`wordcraft`), PowerPoint (`deckcraft` + Fullscreen Slideshow), and Excel/CSV (`craft-xlsx` / `craft-csv`) viewers with high-DPI zoom, selectable text, and search.
-- **Interactive PTY Terminal & Agent CLI Support:** Full-width Dashboard PTY terminal (`portable-pty` + `@xterm/xterm`) supporting `bash` and `pwsh`, on-demand `Start`/`Stop`, persistent sessions across views and tabs, and interactive agent CLIs (`claude`, `gemini`, `codex`, `agy`).
-- **Code Editor & Jupyter Notebooks:** CodeMirror 6 editor covering web, systems, config, and dotfile formats with color-coded badges, a resizable integrated terminal with `Tab` completion, and a persistent local Python kernel for running `.ipynb` cells and inline matplotlib plots.
-- **Media & YouTube Notes:** Minimal CD Audio Player (album art extraction, A–B loop, sleep timer), Video Player, zoomable Image/SVG viewer, JSON `.yt` lecture playlists, and Windows Quick Settings media controls active during audio/video playback.
-- **2D Vault Graph, Summary & Large-Folder Optimization:** Terminal → Graph → Summary Dashboard workspace, cluster-summarized 2D knowledge graph for large folders, LRU-windowed tab mounting, Large-Icon Folder Explorer, custom File Explorer icons, and single-file launch (`Open with → noDir`).
+- **System Clipboard File Copy, Cut & Paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`):**
+  - Full Windows `CF_HDROP` + `Preferred DropEffect` clipboard integration—copy or cut files and folders in noDir and paste them directly into **Windows File Explorer** (and vice versa).
+  - Context-aware pasting: click a folder or inside its expanded area to paste into that folder, or click empty sidebar space to paste into the vault root.
+- **Sidebar File & Folder Undo / Redo (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`):**
+  - Undo and redo copy-paste, cut-paste, drag-and-drop moves, renames, file/folder creation, and deletions (backed by safe undo staging).
+- **Multi-Tab Interactive Terminal:**
+  - Unified minimal terminal header supporting multiple concurrent PTY tabs (`Terminal 1`, `Terminal 2`, …) with live status indicators, a `+` quick-launch button, a `New bash` / `New pwsh` shell chooser, and persistent background sessions.
+- **Theme-Responsive High-Contrast 2D Knowledge Graph:**
+  - Live theme switching across `dark`, `full-black`, `light`, and `sepia` with dedicated high-contrast node and edge palettes, compact node glows, a subtle spatial dot grid, and `Escape` to clear and exit graph search.
+- **Keyboard-Accessible Modals & Minimal Vault Switcher:**
+  - Automatic initial focus and `Tab` / `Shift+Tab` focus trapping across all dialogs (Delete, Rename, Remove Vault, New File, New Folder, Quick Search, Settings, and Flashcards).
+  - Streamlined single-line vault switcher popover with an open-folder active indicator and smooth thin-scrollbar scrolling.
 
 ---
 
 ## Quick Install (Windows 10 / 11 64-bit)
 
-1. Download and run **`noDir_1.1.0_x64-setup.exe`** from [GitHub Releases](https://github.com/tott1o/noDir/releases/latest).
+1. Download and run **`noDir_1.2.0_x64-setup.exe`** from [GitHub Releases](https://github.com/tott1o/noDir/releases/latest).
 2. Open any local folder as your workspace, or right-click a supported file in File Explorer and choose **Open with → noDir**.
 
 *(Requires Windows 10/11 64-bit and Microsoft Edge WebView2 Runtime. Optional: Python 3 on `PATH` for `.ipynb` execution.)*
@@ -36,5 +41,5 @@
 
 ```bash
 npm run build
-npm run tauri:build -- --ignore-version-mismatches --bundles nsis
+npm run tauri:build
 ```

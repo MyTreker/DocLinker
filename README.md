@@ -80,7 +80,7 @@ Most note apps lock your files in a proprietary database or force you to switch 
 
 ### End Users (Windows 10 / 11 64-bit)
 
-1. Download **`noDir_1.1.0_x64-setup.exe`** from **[GitHub Releases](https://github.com/tott1o/noDir/releases/latest)**.
+1. Download **`noDir_1.2.0_x64-setup.exe`** from **[GitHub Releases](https://github.com/tott1o/noDir/releases/latest)**.
 2. Run the installer, then open any local folder — or right-click any supported file in File Explorer and choose **Open with → noDir**.
 
 *(Requires Microsoft Edge WebView2 Runtime. Optional: Python 3 on `PATH` to execute `.ipynb` notebooks.)*
@@ -114,7 +114,7 @@ npm install
 # Run in development
 npm run tauri -- dev -- --no-default-features
 
-# Build Windows installer (src-tauri/target/release/bundle/nsis/noDir_1.1.0_x64-setup.exe)
+# Build Windows installer (src-tauri/target/release/bundle/nsis/noDir_1.2.0_x64-setup.exe)
 npm run build
 npm run tauri:build -- --ignore-version-mismatches --bundles nsis
 ```
