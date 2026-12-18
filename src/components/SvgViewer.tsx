@@ -1,24 +1,17 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import DOMPurify from 'dompurify';
-import { 
-  ZoomIn, 
-  ZoomOut, 
-  RotateCw, 
-  RefreshCw, 
-  Copy, 
-  Check, 
-  Code, 
-  Eye, 
-  FlipHorizontal, 
-  FlipVertical, 
-  Download,
+import {
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Copy,
+  Check,
+  Code,
+  Eye,
   Sun,
   Moon,
   Grid,
-  Maximize2,
-  Layers,
-  FileCode2,
-  Sparkles
+  RefreshCw,
 } from 'lucide-react';
 import type { FileItem } from '../types';
 
@@ -31,28 +24,25 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Studio Interactive State
   const [zoom, setZoom] = useState<number>(100);
-  const [rotation, setRotation] = useState<number>(0);
-  const [flipX, setFlipX] = useState<boolean>(false);
-  const [flipY, setFlipY] = useState<boolean>(false);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const [engineMode, setEngineMode] = useState<'vector' | 'object' | 'code'>('vector');
+  const [mode, setMode] = useState<'preview' | 'code'>('preview');
   const [bgMode, setBgMode] = useState<'checkerboard' | 'dark' | 'light'>('checkerboard');
   const [copied, setCopied] = useState<boolean>(false);
 
-  // Load SVG content via safe Electron IPC or File Reader
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
     setError(null);
+    setZoom(100);
+    setPan({ x: 0, y: 0 });
 
     const loadSvg = async () => {
       try {
-        if (file.content) {
+        if (file.content !== undefined) {
           if (isMounted) {
             setSvgText(file.content);
             setLoading(false);
@@ -76,17 +66,14 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
               setSvgText(rawText);
               setLoading(false);
             }
-          } else {
-            if (isMounted) {
-              setError('Unable to load SVG file contents.');
-              setLoading(false);
-            }
+          } else if (isMounted) {
+            setError('Unable to load SVG file.');
+            setLoading(false);
           }
         }
-      } catch (err) {
+      } catch {
         if (isMounted) {
-          console.error('Error loading SVG file:', err);
-          setError('Failed to parse SVG file.');
+          setError('Failed to load SVG file.');
           setLoading(false);
         }
       }
@@ -98,70 +85,50 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
     };
   }, [file.id, file.fullPath, file.content]);
 
-  // Vector Metadata & Node Statistics
-  const svgMeta = useMemo(() => {
-    if (!svgText) return { viewBox: 'None', width: 'Auto', height: 'Auto', nodes: 0, size: '0 KB' };
-
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(svgText, 'image/svg+xml');
-      const svgEl = doc.querySelector('svg');
-      const viewBox = svgEl?.getAttribute('viewBox') || 'None';
-      const width = svgEl?.getAttribute('width') || 'Auto';
-      const height = svgEl?.getAttribute('height') || 'Auto';
-      const nodes = doc.querySelectorAll('path, rect, circle, ellipse, line, polyline, polygon, text, g').length;
-      const sizeKb = (new Blob([svgText]).size / 1024).toFixed(1) + ' KB';
-      return { viewBox, width, height, nodes, size: sizeKb };
-    } catch {
-      return { viewBox: 'None', width: 'Auto', height: 'Auto', nodes: 0, size: '0 KB' };
-    }
+  const sizeLabel = useMemo(() => {
+    if (!svgText) return '0 KB';
+    return `${(new Blob([svgText]).size / 1024).toFixed(1)} KB`;
   }, [svgText]);
 
-  // DOMParser Normalized Vector Engine (Synthesizes missing viewBox & enforces ratio scaling)
   const normalizedVectorHtml = useMemo(() => {
     if (!svgText) return '';
-
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(svgText, 'image/svg+xml');
       const svgEl = doc.querySelector('svg');
-
       if (svgEl) {
         if (!svgEl.getAttribute('viewBox')) {
           const w = svgEl.getAttribute('width') ? parseFloat(svgEl.getAttribute('width')!) : 300;
           const h = svgEl.getAttribute('height') ? parseFloat(svgEl.getAttribute('height')!) : 150;
-          svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+          if (Number.isFinite(w) && Number.isFinite(h)) {
+            svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+          }
         }
         svgEl.setAttribute('width', '100%');
         svgEl.setAttribute('height', '100%');
         svgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       }
-
       const serialized = new XMLSerializer().serializeToString(doc);
       return DOMPurify.sanitize(serialized, { USE_PROFILES: { svg: true, svgFilters: true } });
-    } catch (e) {
+    } catch {
       return DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true, svgFilters: true } });
     }
   }, [svgText]);
 
-  // Blob Data URL for Isolated Object Engine
-  const blobObjectUrl = useMemo(() => {
-    if (!svgText) return '';
-    const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
-    return URL.createObjectURL(blob);
-  }, [svgText]);
-
-  useEffect(() => {
-    return () => {
-      if (blobObjectUrl) {
-        URL.revokeObjectURL(blobObjectUrl);
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (mode !== 'preview') return;
+      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        const step = e.deltaY < 0 ? 15 : -15;
+        setZoom((z) => Math.max(20, Math.min(600, z + step)));
       }
-    };
-  }, [blobObjectUrl]);
+    },
+    [mode],
+  );
 
-  // Mouse Drag-to-Pan Handlers
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (engineMode === 'code') return;
+    if (mode !== 'preview') return;
     setIsDragging(true);
     dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
   };
@@ -170,50 +137,28 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
     if (!isDragging) return;
     setPan({
       x: e.clientX - dragStartRef.current.x,
-      y: e.clientY - dragStartRef.current.y
+      y: e.clientY - dragStartRef.current.y,
     });
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
+  const handleMouseUp = () => setIsDragging(false);
+
+  const cycleBgMode = () => {
+    setBgMode((prev) => (prev === 'checkerboard' ? 'dark' : prev === 'dark' ? 'light' : 'checkerboard'));
   };
 
-
-
-  // Copy SVG Source Code Handler
-  const handleCopyCode = () => {
+  const handleCopy = () => {
     if (!svgText) return;
-    navigator.clipboard.writeText(svgText).then(() => {
+    navigator.clipboard?.writeText(svgText).then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
-  // Download SVG File Handler
-  const handleDownload = () => {
-    if (!blobObjectUrl) return;
-    const link = document.createElement('a');
-    link.href = blobObjectUrl;
-    link.download = file.name || 'vector_graphic.svg';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Reset Transformations
-  const handleReset = () => {
-    setZoom(100);
-    setRotation(0);
-    setFlipX(false);
-    setFlipY(false);
-    setPan({ x: 0, y: 0 });
+      setTimeout(() => setCopied(false), 1400);
+    }).catch(() => {});
   };
 
   if (loading) {
     return (
       <div className="svg-viewer-loading">
-        <RefreshCw className="spin-animation" size={28} />
-        <p>Loading Vector Graphic Canvas...</p>
+        <RefreshCw className="spin-animation" size={22} />
       </div>
     );
   }
@@ -228,170 +173,142 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
 
   return (
     <div className="svg-viewer-root">
-      {/* ── Studio Command Ribbon ─────────────────────────────────────── */}
-      <header className="svg-toolbar">
-        <div className="svg-toolbar-left">
-          {/* Mode Switcher */}
+      <header
+        className="svg-toolbar"
+        style={{
+          padding: '7px 14px',
+          minHeight: 42,
+          gap: 10,
+        }}
+      >
+        <div className="svg-toolbar-left" style={{ gap: 10 }}>
+          <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--text-main)' }}>
+            {file.name}
+          </span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>{sizeLabel}</span>
+
           <div className="svg-mode-pills">
-            <button 
-              className={`mode-pill ${engineMode === 'vector' ? 'active' : ''}`}
-              onClick={() => setEngineMode('vector')}
-              title="Vector DOM Engine (Normalized viewBox & DOMPurify Sanitized)"
+            <button
+              type="button"
+              className={`mode-pill ${mode === 'preview' ? 'active' : ''}`}
+              onClick={() => setMode('preview')}
             >
-              <Eye size={14} />
-              <span>Vector Canvas</span>
+              <Eye size={12} />
+              <span>Preview</span>
             </button>
-
-            <button 
-              className={`mode-pill ${engineMode === 'object' ? 'active' : ''}`}
-              onClick={() => setEngineMode('object')}
-              title="Blob Object Engine (CSS Animations & Custom Fonts)"
+            <button
+              type="button"
+              className={`mode-pill ${mode === 'code' ? 'active' : ''}`}
+              onClick={() => setMode('code')}
             >
-              <Grid size={14} />
-              <span>Object Frame</span>
-            </button>
-
-            <button 
-              className={`mode-pill ${engineMode === 'code' ? 'active' : ''}`}
-              onClick={() => setEngineMode('code')}
-              title="SVG XML Source Code Viewer"
-            >
-              <Code size={14} />
-              <span>XML Source</span>
+              <Code size={12} />
+              <span>Code</span>
             </button>
           </div>
-
-          <span className="toolbar-sep" />
-
-          {/* Zoom Controls */}
-          <div className="zoom-controls">
-            <button className="tool-btn" onClick={() => setZoom(Math.max(20, zoom - 20))} title="Zoom Out"><ZoomOut size={14} /></button>
-            <span className="zoom-val">{zoom}%</span>
-            <button className="tool-btn" onClick={() => setZoom(Math.min(600, zoom + 20))} title="Zoom In"><ZoomIn size={14} /></button>
-            <button className="tool-btn" onClick={() => setZoom(100)} title="Reset to 100%"><Maximize2 size={13} /></button>
-          </div>
-
-          <span className="toolbar-sep" />
-
-          {/* Orientation Controls */}
-          <button className="tool-btn" onClick={() => setRotation((prev) => (prev + 90) % 360)} title="Rotate 90°"><RotateCw size={14} /></button>
-          <button className={`tool-btn ${flipX ? 'active' : ''}`} onClick={() => setFlipX(!flipX)} title="Flip Horizontal"><FlipHorizontal size={14} /></button>
-          <button className={`tool-btn ${flipY ? 'active' : ''}`} onClick={() => setFlipY(!flipY)} title="Flip Vertical"><FlipVertical size={14} /></button>
-          <button className="tool-btn" onClick={handleReset} title="Reset Pan & Zoom"><RefreshCw size={14} /></button>
         </div>
 
-        <div className="svg-toolbar-right">
-          {/* Backdrop Mode Switcher */}
-          <div className="bg-mode-pills">
-            <button 
-              className={`bg-pill ${bgMode === 'checkerboard' ? 'active' : ''}`}
-              onClick={() => setBgMode('checkerboard')}
-              title="Checkerboard Transparent Backdrop"
-            >
-              🏁 Grid
-            </button>
-            <button 
-              className={`bg-pill ${bgMode === 'dark' ? 'active' : ''}`}
-              onClick={() => setBgMode('dark')}
-              title="Deep Slate Backdrop"
-            >
-              <Moon size={13} /> Dark
-            </button>
-            <button 
-              className={`bg-pill ${bgMode === 'light' ? 'active' : ''}`}
-              onClick={() => setBgMode('light')}
-              title="Light Paper Backdrop"
-            >
-              <Sun size={13} /> Light
-            </button>
-          </div>
+        <div className="svg-toolbar-right" style={{ gap: 6 }}>
+          {mode === 'preview' && (
+            <>
+              <div className="zoom-controls">
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={() => setZoom((z) => Math.max(20, z - 20))}
+                  title="Zoom Out"
+                >
+                  <ZoomOut size={13} />
+                </button>
+                <span className="zoom-val">{zoom}%</span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={() => setZoom((z) => Math.min(600, z + 20))}
+                  title="Zoom In"
+                >
+                  <ZoomIn size={13} />
+                </button>
+                {(zoom !== 100 || pan.x !== 0 || pan.y !== 0) && (
+                  <button
+                    type="button"
+                    className="tool-btn"
+                    onClick={() => {
+                      setZoom(100);
+                      setPan({ x: 0, y: 0 });
+                    }}
+                    title="Reset View"
+                  >
+                    <RotateCcw size={12} />
+                  </button>
+                )}
+              </div>
 
-          <span className="toolbar-sep" />
+              <button
+                type="button"
+                className="tool-btn"
+                onClick={cycleBgMode}
+                title={`Backdrop: ${bgMode}`}
+              >
+                {bgMode === 'checkerboard' ? (
+                  <Grid size={13} />
+                ) : bgMode === 'dark' ? (
+                  <Moon size={13} />
+                ) : (
+                  <Sun size={13} />
+                )}
+              </button>
+            </>
+          )}
 
-          <button className="tool-btn" onClick={handleCopyCode} title="Copy SVG Source Code">
-            {copied ? <Check size={14} style={{ color: 'var(--accent-emerald)' }} /> : <Copy size={14} />}
-            <span>{copied ? 'Copied!' : 'Copy Code'}</span>
-          </button>
-
-          <button className="tool-btn primary" onClick={handleDownload} title="Download SVG File">
-            <Download size={14} />
-            <span>Download</span>
+          <button type="button" className="tool-btn" onClick={handleCopy} title="Copy SVG Source">
+            {copied ? <Check size={12} style={{ color: '#4ade80' }} /> : <Copy size={12} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
       </header>
 
-      {/* ── Main Interactive Studio Stage ────────────────────────────── */}
-      <main 
-        className={`svg-canvas-stage bg-${bgMode} ${isDragging ? 'is-dragging' : ''}`}
+      <main
+        className={`svg-canvas-stage ${mode === 'preview' ? `bg-${bgMode}` : ''} ${isDragging ? 'is-dragging' : ''}`}
+        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
       >
-        {engineMode === 'code' ? (
-          <div className="svg-code-container">
-            <div className="svg-code-header">
-              <FileCode2 size={14} style={{ color: 'var(--accent-cyan)' }} />
-              <span>XML Markup Code</span>
-              <span className="svg-code-badge">{svgMeta.size}</span>
-            </div>
-            <pre className="svg-code-pre">
-              <code>{svgText}</code>
-            </pre>
-          </div>
-        ) : engineMode === 'object' ? (
-          <div 
-            className="svg-viewport-wrapper"
+        {mode === 'code' ? (
+          <pre
             style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100}) rotate(${rotation}deg) scaleX(${flipX ? -1 : 1}) scaleY(${flipY ? -1 : 1})`,
-              transition: isDragging ? 'none' : 'transform 0.15s ease-out'
+              width: '100%',
+              height: '100%',
+              margin: 0,
+              padding: '18px 22px',
+              overflow: 'auto',
+              background: 'var(--bg-main)',
+              color: 'var(--text-main)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.84rem',
+              lineHeight: 1.6,
+              userSelect: 'text',
+              WebkitUserSelect: 'text',
             }}
           >
-            <object 
-              data={blobObjectUrl} 
-              type="image/svg+xml"
-              className="svg-object-frame"
-              title={file.name}
-            />
-          </div>
+            <code>{svgText}</code>
+          </pre>
         ) : (
-          <div 
+          <div
             className="svg-viewport-wrapper"
             style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100}) rotate(${rotation}deg) scaleX(${flipX ? -1 : 1}) scaleY(${flipY ? -1 : 1})`,
-              transition: isDragging ? 'none' : 'transform 0.15s ease-out'
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100})`,
+              transition: isDragging ? 'none' : 'transform 0.12s ease-out',
             }}
           >
-            <div 
+            <div
               className="svg-inline-container"
               dangerouslySetInnerHTML={{ __html: normalizedVectorHtml }}
             />
           </div>
         )}
       </main>
-
-      {/* ── Studio Vector Footer Metadata Ribbon ─────────────────────── */}
-      <footer className="svg-footer">
-        <div className="footer-left">
-          <Sparkles size={13} style={{ color: 'var(--primary)' }} />
-          <span className="footer-filename">{file.name}</span>
-          <span className="footer-sep">•</span>
-          <span>{svgMeta.size}</span>
-          <span className="footer-sep">•</span>
-          <span className="footer-badge">
-            <Layers size={11} style={{ marginRight: 4 }} />
-            {svgMeta.nodes} Vector Elements
-          </span>
-        </div>
-
-        <div className="footer-right">
-          <span>viewBox: {svgMeta.viewBox}</span>
-          <span className="footer-sep">•</span>
-          <span>Mode: {engineMode.toUpperCase()}</span>
-          <span className="footer-sep">•</span>
-          <span>Scale: {zoom}%</span>
-        </div>
-      </footer>
     </div>
   );
 };

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { CodeFileBadge } from './CodeFileBadge';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface QuickSearchModalProps {
   isOpen: boolean;
@@ -89,6 +90,13 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useModalFocusTrap({
+    isOpen,
+    containerRef: modalRef,
+    initialFocusRef: inputRef,
+  });
 
   const allFlattenedFiles = useMemo(() => {
     const flatten = (items: FileItem[]): FileItem[] => {
@@ -234,6 +242,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       }}
     >
       <div
+        ref={modalRef}
         className="modern-create-modal"
         onClick={(e) => e.stopPropagation()}
         style={{ maxWidth: 560, width: '92%' }}

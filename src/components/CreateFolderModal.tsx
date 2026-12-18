@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FolderPlus, X, Folder } from 'lucide-react';
 import type { MainDirectory } from '../types';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface CreateFolderModalProps {
   mainDir: MainDirectory;
@@ -17,6 +18,13 @@ export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({
 }) => {
   const [folderName, setFolderName] = useState<string>('');
   const parentFolder = (initialParentFolderPath || '').replace(/^\//, '');
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useModalFocusTrap({
+    isOpen: true,
+    containerRef: modalRef,
+    onClose,
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -39,7 +47,7 @@ export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modern-create-modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+      <div ref={modalRef} className="modern-create-modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
         <div className="modern-create-header">
           <div className="modern-create-title">
             <FolderPlus size={15} style={{ color: 'var(--primary)' }} />

@@ -39,6 +39,7 @@ import {
 } from './utils/fileSystem';
 import { getGlobalSession, saveGlobalSession, flushPendingStateSaves } from './utils/stateMemory';
 import { clearMarkdownRenderCache } from './utils/markdownUtils';
+import { pushFileHistoryOp } from './utils/fileHistory';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { isTauriRuntime } from './utils/craftViewers';
@@ -413,33 +414,41 @@ export function App() {
         }
 
         if (savedDir && session) {
+          const wasDashboard = session.lastViewMode === 'dashboard' || !session.lastActiveFilePath;
+
           // 1. Restore all open tabs if openTabPaths exist
           if (restoredTabs.length > 0) {
             setOpenTabs(restoredTabs);
 
-            let activeToSet = restoredTabs[0];
-            if (session.lastActiveFilePath) {
-              const activeMatched = restoredTabs.find(t => 
-                normalizePath(t.fullPath) === normalizePath(session.lastActiveFilePath) ||
-                normalizePath(t.path) === normalizePath(session.lastActiveFilePath)
-              );
-              if (activeMatched) activeToSet = activeMatched;
-            }
-
-            setActiveFile(activeToSet);
-            setPaneActiveFileIds([activeToSet.tabId || activeToSet.id, null]);
-
-            if (session.lastViewMode) {
-              setViewMode(session.lastViewMode as ViewMode);
+            if (wasDashboard) {
+              setActiveFile(null);
+              setPaneActiveFileIds(['dashboard', null]);
+              setViewMode('dashboard');
             } else {
-              setViewMode('preview');
+              let activeToSet = restoredTabs[0];
+              if (session.lastActiveFilePath) {
+                const activeMatched = restoredTabs.find(t => 
+                  normalizePath(t.fullPath) === normalizePath(session.lastActiveFilePath) ||
+                  normalizePath(t.path) === normalizePath(session.lastActiveFilePath)
+                );
+                if (activeMatched) activeToSet = activeMatched;
+              }
+
+              setActiveFile(activeToSet);
+              setPaneActiveFileIds([activeToSet.tabId || activeToSet.id, null]);
+
+              if (session.lastViewMode) {
+                setViewMode(session.lastViewMode as ViewMode);
+              } else {
+                setViewMode('preview');
+              }
             }
             isSessionLoadedRef.current = true;
             return;
           }
 
           // 2. Fallback: restore single last active file if openTabPaths was not saved yet
-          if (session.lastActiveFilePath) {
+          if (!wasDashboard && session.lastActiveFilePath) {
             const matched = allVaultFiles.find(item => 
               normalizePath(item.fullPath) === normalizePath(session.lastActiveFilePath) ||
               normalizePath(item.path) === normalizePath(session.lastActiveFilePath)
@@ -616,9 +625,13 @@ export function App() {
     try {
       const selected = await openMainDirectoryFromDisk(switchPath);
       if (selected) {
+        const isSameVault = Boolean(mainDir.path && selected.path === mainDir.path);
         setMainDir(selected);
-        setActiveFile(null);
-        setViewMode('dashboard');
+        if (!isSameVault) {
+          setActiveFile(null);
+          setPaneActiveFileIds(['dashboard', null]);
+          setViewMode('dashboard');
+        }
       }
     } catch (err) {
       console.error("Failed to select local directory:", err);
@@ -875,6 +888,77 @@ export function App() {
       });
     }
   }, [splitCount, activePaneIdx, viewMode]);
+
+  const handleOpenMultipleFiles = useCallback(async (files: FileItem[]) => {
+    const validFiles = files.filter(f => f && f.type !== 'folder');
+    if (validFiles.length === 0) return;
+
+    const now = Date.now();
+    const newTabs: FileItem[] = [];
+    let lastTargetTab: FileItem | null = null;
+
+    setOpenTabs(prev => {
+      const next = [...prev];
+      validFiles.forEach((f, idx) => {
+        const existing = next.find(
+          t => t.id === f.id || (f.fullPath && t.fullPath === f.fullPath)
+        );
+        if (existing) {
+          lastTargetTab = existing;
+        } else {
+          const uniqueTabId = `${f.id}_tab_${now}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+          const tabInstance: FileItem = { ...f, tabId: uniqueTabId };
+          next.push(tabInstance);
+          newTabs.push(tabInstance);
+          lastTargetTab = tabInstance;
+        }
+      });
+      return next;
+    });
+
+    const targetTab = lastTargetTab || newTabs[newTabs.length - 1] || validFiles[validFiles.length - 1];
+    const targetKey = targetTab.tabId || targetTab.id;
+
+    mruTabStackRef.current = [targetKey, ...mruTabStackRef.current.filter(k => k !== targetKey)];
+
+    const isSinglePaneTab = splitCount === 'single';
+    const targetPane: 0 | 1 = isSinglePaneTab ? 0 : activePaneIdx;
+    if (isSinglePaneTab) {
+      setActivePaneIdx(0);
+    }
+
+    setActiveFile(targetTab);
+    setPaneActiveFileIds(prev => {
+      const next: [string | null, string | null] = [prev[0], prev[1]];
+      next[targetPane] = targetKey;
+      return next;
+    });
+
+    if (viewMode === 'dashboard') {
+      setViewMode('preview');
+    }
+
+    await Promise.all(
+      newTabs.map(async (tab) => {
+        if (!tab.content && !tab.arrayBuffer && !tab.url) {
+          try {
+            const loaded = await ensureFileContentLoaded({ ...tab });
+            if (loaded) {
+              const { tabId: _ignoredTabId, ...loadedWithoutTabId } = loaded;
+              setOpenTabs(prev =>
+                prev.map(t => (t.tabId === tab.tabId ? { ...t, ...loadedWithoutTabId, tabId: t.tabId } : t))
+              );
+              setActiveFile(prev =>
+                prev && prev.tabId === tab.tabId ? { ...prev, ...loadedWithoutTabId, tabId: prev.tabId } : prev
+              );
+            }
+          } catch (err) {
+            console.error('Failed to load file in multi-open:', err);
+          }
+        }
+      })
+    );
+  }, [splitCount, activePaneIdx, viewMode, ensureFileContentLoaded]);
 
   const focusPane = useCallback((paneIdx: 0 | 1) => {
     setActivePaneIdx(paneIdx);
@@ -1457,6 +1541,9 @@ export function App() {
     });
 
     // Open and view immediately without requiring a refresh!
+    if (newFile.fullPath) {
+      pushFileHistoryOp({ kind: 'create', items: [{ path: newFile.fullPath }] });
+    }
     await handleSelectFile(newFile);
   };
 
@@ -1465,6 +1552,9 @@ export function App() {
     if (!folderName || !folderName.trim()) return;
 
     const newFolder = await createNewFolder(mainDir, folderName.trim(), parentFolderPath);
+    if (newFolder.fullPath) {
+      pushFileHistoryOp({ kind: 'create', items: [{ path: newFolder.fullPath }] });
+    }
 
     setMainDir(prev => {
       const cleanParentPath = (parentFolderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -1603,13 +1693,27 @@ export function App() {
   }, [mainDir.path]);
 
   const handleMoveFile = useCallback(async (source: FileItem, targetFolderPath?: string) => {
-    const destDirRelPath = (targetFolderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const cleanVaultPath = mainDir.path.replace(/\\/g, '/').replace(/\/$/, '');
-    
-    const newRelPath = destDirRelPath ? `${destDirRelPath}/${source.name}` : source.name;
-    const destFullPath = `${cleanVaultPath}/${newRelPath}`;
+    const rawTarget = (targetFolderPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const isAbsoluteTarget = Boolean(rawTarget && (rawTarget === cleanVaultPath || rawTarget.startsWith(`${cleanVaultPath}/`) || /^[a-zA-Z]:\//.test(rawTarget)));
+    const destDirRelPath = isAbsoluteTarget
+      ? (rawTarget === cleanVaultPath ? '' : rawTarget.slice(cleanVaultPath.length + 1).replace(/^\/+|\/+$/g, ''))
+      : rawTarget.replace(/^\/+/, '');
+    const destDirFullPath = destDirRelPath ? `${cleanVaultPath}/${destDirRelPath}` : cleanVaultPath;
 
-    if (source.fullPath === destFullPath || source.path === newRelPath) return;
+    const newRelPath = destDirRelPath ? `${destDirRelPath}/${source.name}` : source.name;
+    let destFullPath = `${cleanVaultPath}/${newRelPath}`;
+
+    if (source.fullPath?.replace(/\\/g, '/') === destFullPath || source.path === newRelPath) return;
+
+    if (window.electronAPI?.moveItemWithPath && source.fullPath) {
+      const movedDest = await window.electronAPI.moveItemWithPath(source.fullPath, destDirFullPath);
+      if (!movedDest) return;
+      destFullPath = movedDest;
+      pushFileHistoryOp({ kind: 'move', items: [{ sourcePath: source.fullPath, destPath: movedDest }] });
+      await handleSelectMainDirectory(mainDir.path);
+      return;
+    }
 
     const loadedSource = (source.content !== undefined) ? source : await ensureFileContentLoaded(source);
     const contentToMove = loadedSource.content || '';
@@ -1619,6 +1723,9 @@ export function App() {
     }
     if (window.electronAPI?.writeFileText) {
       await window.electronAPI.writeFileText(destFullPath, contentToMove);
+    }
+    if (source.fullPath) {
+      pushFileHistoryOp({ kind: 'move', items: [{ sourcePath: source.fullPath, destPath: destFullPath }] });
     }
 
     const movedItem: FileItem = {
@@ -1709,7 +1816,19 @@ export function App() {
   };
 
   const handleDeleteItem = async (item: FileItem) => {
-    const success = await deleteItemFromDisk(item);
+    let success = false;
+    if (window.electronAPI?.trashItemUndoable && item.fullPath) {
+      const trashPath = await window.electronAPI.trashItemUndoable(item.fullPath);
+      if (trashPath) {
+        success = true;
+        pushFileHistoryOp({
+          kind: 'delete',
+          items: [{ originalPath: item.fullPath, trashPath }]
+        });
+      }
+    } else {
+      success = await deleteItemFromDisk(item);
+    }
     if (!success) return;
 
     const norm = (p?: string) => (p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -1771,6 +1890,15 @@ export function App() {
 
     const res = await renameItemOnDisk(item, cleanName);
     if (!res.success) return;
+    if (item.fullPath && res.newPath) {
+      pushFileHistoryOp({
+        kind: 'rename',
+        oldPath: item.fullPath,
+        newPath: res.newPath,
+        oldName: item.name,
+        newName: cleanName
+      });
+    }
 
     const { type, extension } = item.type === 'folder' ? { type: 'folder' as const, extension: '' } : getFileType(cleanName);
 
@@ -2075,6 +2203,7 @@ export function App() {
             <>
               {/* Dashboard view when no active file or dashboard selected */}
               <div
+                aria-hidden={!(!assignedFile || targetFileId === 'dashboard')}
                 style={{
                   display: 'flex',
                   flex: 1,
@@ -2084,10 +2213,9 @@ export function App() {
                   position: 'absolute',
                   inset: 0,
                   overflow: 'hidden',
-                  opacity: (!assignedFile || targetFileId === 'dashboard') ? 1 : 0,
+                  background: 'var(--bg-main)',
                   pointerEvents: (!assignedFile || targetFileId === 'dashboard') ? 'auto' : 'none',
-                  visibility: (!assignedFile || targetFileId === 'dashboard') ? 'visible' : 'hidden',
-                  zIndex: (!assignedFile || targetFileId === 'dashboard') ? 10 : 1
+                  zIndex: (!assignedFile || targetFileId === 'dashboard') ? 10 : 0
                 }}
               >
                 <DashboardOverview
@@ -2113,6 +2241,7 @@ export function App() {
                 return (
                   <div
                     key={tabKey}
+                    aria-hidden={!isTabActive}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -2122,10 +2251,9 @@ export function App() {
                       position: 'absolute',
                       inset: 0,
                       overflow: 'hidden',
-                      opacity: isTabActive ? 1 : 0,
+                      background: 'var(--bg-main)',
                       pointerEvents: isTabActive ? 'auto' : 'none',
-                      visibility: isTabActive ? 'visible' : 'hidden',
-                      zIndex: isTabActive ? 10 : 1
+                      zIndex: isTabActive ? 10 : 0
                     }}
                   >
                     {renderFileViewer(tab, isTabActive)}
@@ -2224,6 +2352,7 @@ export function App() {
             onDeleteItem={handleDeleteItem}
             onRenameItem={handleRenameItem}
             onOpenInNewTab={handleOpenInNewTab}
+            onOpenMultipleFiles={handleOpenMultipleFiles}
             selectedFilter={selectedFilter}
             setSelectedFilter={setSelectedFilter}
             searchQuery={searchQuery}

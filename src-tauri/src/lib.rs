@@ -332,7 +332,7 @@ fn classify_file_type(ext: &str, name: &str) -> &'static str {
         "mp4" | "webm" | "ogv" | "mov" | "mkv" | "avi" => "video",
         "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" | "opus" | "wma" | "weba" => "audio",
         "yt" | "ytvd" | "ytpy" => "yt",
-        "csv" => "csv",
+        "csv" | "tsv" => "csv",
         "ipynb" => "ipynb",
         _ if is_code_ext(ext) => "code",
         _ => "other",
@@ -1150,54 +1150,125 @@ fn rename_item(old_path: String, new_name: String) -> RenameResponse {
 
 #[tauri::command]
 fn copy_item(source_path: String, target_dir: String) -> bool {
+    copy_item_with_path(source_path, target_dir).is_some()
+}
+
+#[tauri::command]
+fn copy_item_with_path(source_path: String, target_dir: String) -> Option<String> {
     let src = PathBuf::from(&source_path);
     let dst_dir = PathBuf::from(&target_dir);
     if source_path.is_empty() || !src.exists() || target_dir.is_empty() {
-        return false;
+        return None;
     }
-    let Some(file_name) = src.file_name().map(|n| n.to_string_lossy().to_string()) else {
-        return false;
-    };
+    if src.is_dir() && dst_dir.starts_with(&src) {
+        return None;
+    }
+    let file_name = src.file_name().map(|n| n.to_string_lossy().to_string())?;
     let dest = unique_dest_path(&dst_dir, &file_name, None);
-    if src.is_dir() {
+    let ok = if src.is_dir() {
         copy_dir_recursive(&src, &dest).is_ok()
     } else {
         fs::copy(&src, &dest).is_ok()
+    };
+    if ok {
+        Some(dest.to_string_lossy().to_string())
+    } else {
+        None
+    }
+}
+
+fn move_path_cross_device(src: &Path, dest: &Path) -> bool {
+    if src == dest {
+        return true;
+    }
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if fs::rename(src, dest).is_ok() {
+        return true;
+    }
+    let copied = if src.is_dir() {
+        copy_dir_recursive(src, dest).is_ok()
+    } else {
+        fs::copy(src, dest).is_ok()
+    };
+    if copied {
+        if src.is_dir() {
+            let _ = fs::remove_dir_all(src);
+        } else {
+            let _ = fs::remove_file(src);
+        }
+        true
+    } else {
+        false
     }
 }
 
 #[tauri::command]
 fn move_item(source_path: String, target_dir: String) -> bool {
+    move_item_with_path(source_path, target_dir).is_some()
+}
+
+#[tauri::command]
+fn move_item_with_path(source_path: String, target_dir: String) -> Option<String> {
     let src = PathBuf::from(&source_path);
     let dst_dir = PathBuf::from(&target_dir);
     if source_path.is_empty() || !src.exists() || target_dir.is_empty() {
+        return None;
+    }
+    if src.is_dir() && dst_dir.starts_with(&src) {
+        return None;
+    }
+    let file_name = src.file_name().map(|n| n.to_string_lossy().to_string())?;
+    let dest = unique_dest_path(&dst_dir, &file_name, Some(&src));
+    if move_path_cross_device(&src, &dest) {
+        Some(dest.to_string_lossy().to_string())
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+fn move_exact_path(source_path: String, dest_path: String) -> bool {
+    let src = PathBuf::from(&source_path);
+    let dest = PathBuf::from(&dest_path);
+    if source_path.is_empty() || dest_path.is_empty() || !src.exists() {
         return false;
     }
-    let Some(file_name) = src.file_name().map(|n| n.to_string_lossy().to_string()) else {
-        return false;
-    };
-    let dest = unique_dest_path(&dst_dir, &file_name, Some(&src));
     if src == dest {
         return true;
     }
-    if fs::rename(&src, &dest).is_ok() {
-        return true;
+    if dest.exists() {
+        return false;
     }
-    // Cross-device fallback: copy then delete
-    let copied = if src.is_dir() {
-        copy_dir_recursive(&src, &dest).is_ok()
+    if src.is_dir() && dest.starts_with(&src) {
+        return false;
+    }
+    move_path_cross_device(&src, &dest)
+}
+
+#[tauri::command]
+fn trash_item_undoable(app: AppHandle, item_path: String) -> Option<String> {
+    let src = PathBuf::from(&item_path);
+    if item_path.is_empty() || !src.exists() {
+        return None;
+    }
+    let file_name = src.file_name().map(|n| n.to_string_lossy().to_string())?;
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let trash_dir = base_dir.join("undo_trash");
+    let _ = fs::create_dir_all(&trash_dir);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let trash_dest = unique_dest_path(&trash_dir, &format!("{}_{}", stamp, file_name), None);
+    if move_path_cross_device(&src, &trash_dest) {
+        Some(trash_dest.to_string_lossy().to_string())
     } else {
-        fs::copy(&src, &dest).is_ok()
-    };
-    if copied {
-        if src.is_dir() {
-            let _ = fs::remove_dir_all(&src);
-        } else {
-            let _ = fs::remove_file(&src);
-        }
-        true
-    } else {
-        false
+        None
     }
 }
 
@@ -2101,6 +2172,233 @@ async fn start_native_drag(
     rx.recv().map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+struct ClipboardFilesResult {
+    paths: Vec<String>,
+    mode: String,
+}
+
+#[cfg(target_os = "windows")]
+fn open_clipboard_with_retry() -> bool {
+    use windows::Win32::System::DataExchange::OpenClipboard;
+    for _ in 0..8 {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(12));
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn alloc_hglobal_bytes(bytes: &[u8]) -> Option<windows::Win32::Foundation::HGLOBAL> {
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT};
+    unsafe {
+        let hmem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len()).ok()?;
+        let ptr = GlobalLock(hmem) as *mut u8;
+        if ptr.is_null() {
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+        let _ = GlobalUnlock(hmem);
+        Some(hmem)
+    }
+}
+
+#[tauri::command]
+fn set_clipboard_files(paths: Vec<String>, mode: String) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::core::{w, BOOL};
+        use windows::Win32::Foundation::{HANDLE, POINT};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, RegisterClipboardFormatW, SetClipboardData,
+        };
+        use windows::Win32::System::Ole::CF_HDROP;
+        use windows::Win32::UI::Shell::DROPFILES;
+
+        let valid_paths: Vec<String> = paths
+            .into_iter()
+            .filter_map(|p| {
+                let trimmed = p.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let normalized = trimmed.replace('/', "\\");
+                if Path::new(&normalized).exists() {
+                    Some(normalized)
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        if valid_paths.is_empty() {
+            return false;
+        }
+
+        let mut wide_chars: Vec<u16> = Vec::new();
+        for p in &valid_paths {
+            wide_chars.extend(p.encode_utf16());
+            wide_chars.push(0);
+        }
+        wide_chars.push(0); // double-null terminator
+
+        let dropfiles = DROPFILES {
+            pFiles: std::mem::size_of::<DROPFILES>() as u32,
+            pt: POINT { x: 0, y: 0 },
+            fNC: BOOL(0),
+            fWide: BOOL(1),
+        };
+
+        let header_size = std::mem::size_of::<DROPFILES>();
+        let mut hdrop_bytes = vec![0u8; header_size + wide_chars.len() * 2];
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                &dropfiles as *const DROPFILES as *const u8,
+                hdrop_bytes.as_mut_ptr(),
+                header_size,
+            );
+            std::ptr::copy_nonoverlapping(
+                wide_chars.as_ptr() as *const u8,
+                hdrop_bytes.as_mut_ptr().add(header_size),
+                wide_chars.len() * 2,
+            );
+        }
+
+        let Some(hdrop_mem) = alloc_hglobal_bytes(&hdrop_bytes) else {
+            return false;
+        };
+
+        let drop_effect: u32 = if mode == "cut" { 2 } else { 1 };
+        let Some(effect_mem) = alloc_hglobal_bytes(&drop_effect.to_le_bytes()) else {
+            return false;
+        };
+
+        if !open_clipboard_with_retry() {
+            return false;
+        }
+
+        let ok = unsafe {
+            let _ = EmptyClipboard();
+            let set_hdrop = SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(hdrop_mem.0))).is_ok();
+            let fmt_effect = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+            if fmt_effect != 0 {
+                let _ = SetClipboardData(fmt_effect, Some(HANDLE(effect_mem.0)));
+            }
+            let _ = CloseClipboard();
+            set_hdrop
+        };
+        ok
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (paths, mode);
+        false
+    }
+}
+
+#[tauri::command]
+fn get_clipboard_files() -> ClipboardFilesResult {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::core::w;
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+        };
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        use windows::Win32::System::Ole::CF_HDROP;
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+
+        unsafe {
+            if IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_err() {
+                return ClipboardFilesResult {
+                    paths: Vec::new(),
+                    mode: "copy".to_string(),
+                };
+            }
+            if !open_clipboard_with_retry() {
+                return ClipboardFilesResult {
+                    paths: Vec::new(),
+                    mode: "copy".to_string(),
+                };
+            }
+
+            let mut paths = Vec::new();
+            let mut mode = "copy".to_string();
+
+            if let Ok(handle) = GetClipboardData(CF_HDROP.0 as u32) {
+                let hdrop = HDROP(handle.0);
+                let count = DragQueryFileW(hdrop, u32::MAX, None);
+                for i in 0..count {
+                    let len = DragQueryFileW(hdrop, i, None);
+                    if len > 0 {
+                        let mut buf = vec![0u16; (len + 1) as usize];
+                        let copied = DragQueryFileW(hdrop, i, Some(&mut buf));
+                        if copied > 0 {
+                            let s = String::from_utf16_lossy(&buf[..copied as usize]);
+                            if !s.is_empty() {
+                                paths.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let fmt_effect = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+            if fmt_effect != 0 {
+                if let Ok(effect_handle) = GetClipboardData(fmt_effect) {
+                    let hmem = HGLOBAL(effect_handle.0);
+                    let size = GlobalSize(hmem);
+                    if size >= 4 {
+                        let ptr = GlobalLock(hmem) as *const u8;
+                        if !ptr.is_null() {
+                            let mut raw = [0u8; 4];
+                            std::ptr::copy_nonoverlapping(ptr, raw.as_mut_ptr(), 4);
+                            let effect = u32::from_le_bytes(raw);
+                            if (effect & 2) != 0 {
+                                mode = "cut".to_string();
+                            }
+                            let _ = GlobalUnlock(hmem);
+                        }
+                    }
+                }
+            }
+
+            let _ = CloseClipboard();
+            ClipboardFilesResult { paths, mode }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        ClipboardFilesResult {
+            paths: Vec::new(),
+            mode: "copy".to_string(),
+        }
+    }
+}
+
+#[tauri::command]
+fn clear_clipboard_files() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard};
+        if !open_clipboard_with_retry() {
+            return false;
+        }
+        unsafe {
+            let _ = EmptyClipboard();
+            let _ = CloseClipboard();
+        }
+        true
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
 fn build_external_file_item(path: &Path) -> Option<FileItem> {
     if !path.is_file() {
         return None;
@@ -2432,7 +2730,11 @@ pub fn run() {
             delete_item,
             rename_item,
             copy_item,
+            copy_item_with_path,
             move_item,
+            move_item_with_path,
+            move_exact_path,
+            trash_item_undoable,
             get_server_status,
             save_vault_list,
             remove_saved_vault,
@@ -2447,6 +2749,9 @@ pub fn run() {
             restart_python_kernel,
             fetch_youtube_playlist,
             start_native_drag,
+            set_clipboard_files,
+            get_clipboard_files,
+            clear_clipboard_files,
             get_launch_files,
             get_open_windows,
             create_new_window,

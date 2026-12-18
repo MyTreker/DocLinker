@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Settings as SettingsIcon,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ReadingSettings } from '../types';
 import { CODE_THEMES, type CodeThemeId } from '../utils/openIdeaEditor';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -150,6 +151,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return false;
     }
   });
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useModalFocusTrap({
+    isOpen,
+    containerRef: modalRef,
+    onClose,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -229,6 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
+        ref={modalRef}
         className="modal-container"
         onClick={(e) => e.stopPropagation()}
         style={{

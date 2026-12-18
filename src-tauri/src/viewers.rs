@@ -1135,15 +1135,105 @@ fn format_xlsx_cell_value(
     }
 }
 
+fn parse_workbook_calamine(file_path: &str) -> Result<XlsxWorkbookDto, String> {
+    use calamine::{open_workbook_auto, Data, Reader};
+
+    let mut workbook =
+        open_workbook_auto(file_path).map_err(|e| format!("Failed to open spreadsheet: {e}"))?;
+    let sheet_names = workbook.sheet_names().to_vec();
+    let mut sheets = Vec::new();
+    const MAX_PREVIEW_ROWS: usize = 5000;
+
+    for name in sheet_names {
+        let range = match workbook.worksheet_range(&name) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let formula_range = workbook.worksheet_formula(&name).ok();
+        let mut rows_dto = Vec::new();
+        let mut max_col = 0u32;
+
+        for (r_idx, row) in range.rows().enumerate() {
+            if rows_dto.len() >= MAX_PREVIEW_ROWS {
+                break;
+            }
+            let mut cells_dto = Vec::new();
+            for (c_idx, cell) in row.iter().enumerate() {
+                let (text, kind): (String, &'static str) = match cell {
+                    Data::Empty => (String::new(), "empty"),
+                    Data::String(s) => (s.clone(), "string"),
+                    Data::Int(i) => (i.to_string(), "number"),
+                    Data::Float(f) => (f.to_string(), "number"),
+                    Data::Bool(b) => (if *b { "TRUE" } else { "FALSE" }.to_string(), "bool"),
+                    Data::DateTime(dt) => (dt.to_string(), "date"),
+                    Data::DateTimeIso(s) | Data::DurationIso(s) => (s.clone(), "date"),
+                    Data::Error(e) => (format!("#{e:?}"), "error"),
+                };
+                let formula = formula_range
+                    .as_ref()
+                    .and_then(|fr| fr.get_value((r_idx as u32, c_idx as u32)))
+                    .filter(|s| !s.is_empty())
+                    .cloned();
+
+                if text.is_empty() && formula.is_none() {
+                    continue;
+                }
+                let col_u32 = c_idx as u32;
+                if col_u32 + 1 > max_col {
+                    max_col = col_u32 + 1;
+                }
+                cells_dto.push(XlsxCellDto {
+                    col: col_u32,
+                    value: text,
+                    formula,
+                    kind,
+                });
+            }
+            if !cells_dto.is_empty() {
+                rows_dto.push(XlsxRowDto {
+                    row: r_idx as u32,
+                    cells: cells_dto,
+                });
+            }
+        }
+
+        sheets.push(XlsxSheetDto {
+            name,
+            row_count: rows_dto.len(),
+            col_count: max_col,
+            rows: rows_dto,
+        });
+    }
+
+    Ok(XlsxWorkbookDto {
+        sheets,
+        warnings: Vec::new(),
+    })
+}
+
 #[tauri::command]
 pub async fn parse_xlsx(file_path: String) -> Result<XlsxWorkbookDto, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = fs::read(&file_path).map_err(|e| format!("Failed to read XLSX: {e}"))?;
-        let mut pkg = craft_xlsx::Package::open(&bytes, &craft_xlsx::Limits::default())
-            .map_err(|e| format!("Failed to open XLSX package: {e}"))?;
-        let workbook = pkg
-            .workbook()
-            .map_err(|e| format!("Failed to read workbook: {e}"))?;
+        let ext = std::path::Path::new(&file_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        // Legacy binary .xls, .xlsb, and .ods use calamine directly
+        if matches!(ext.as_str(), "xls" | "xlsb" | "ods") {
+            return parse_workbook_calamine(&file_path);
+        }
+
+        let bytes = fs::read(&file_path).map_err(|e| format!("Failed to read spreadsheet: {e}"))?;
+        let mut pkg = match craft_xlsx::Package::open(&bytes, &craft_xlsx::Limits::default()) {
+            Ok(p) => p,
+            Err(_) => return parse_workbook_calamine(&file_path),
+        };
+        let workbook = match pkg.workbook() {
+            Ok(w) => w,
+            Err(_) => return parse_workbook_calamine(&file_path),
+        };
         let shared_strings = pkg.shared_strings().unwrap_or_default();
 
         let mut sheets = Vec::new();
@@ -1197,7 +1287,7 @@ pub async fn parse_xlsx(file_path: String) -> Result<XlsxWorkbookDto, String> {
         })
     })
     .await
-    .map_err(|e| format!("XLSX task failed: {e}"))?
+    .map_err(|e| format!("Spreadsheet task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------

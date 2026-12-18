@@ -332,10 +332,6 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
             {kernelLabel}
           </span>
           <span className="jnb-meta-pill">{codeCount} Code · {mdCount} MD</span>
-          <span className={`jnb-save-dot ${isSaved ? 'saved' : 'dirty'}`} title={isSaved ? 'Saved' : 'Saving...'}>
-            {isSaved ? <Check size={12} /> : <Save size={12} />}
-            <span>{isSaved ? 'Saved' : 'Save'}</span>
-          </span>
         </div>
 
         <div className="jnb-toolbar-actions">
@@ -378,6 +374,19 @@ export const JupyterViewer: React.FC<JupyterViewerProps> = ({ file, onContentCha
             title="Filter Cells"
           >
             <Search size={13} />
+          </button>
+
+          <button
+            type="button"
+            className={`jnb-save-dot ${isSaved ? 'saved' : 'dirty'}`}
+            onClick={() => {
+              onContentChange(serializeNotebook(notebookRef.current));
+              setIsSaved(true);
+            }}
+            title="Save Notebook (Ctrl+S)"
+          >
+            {isSaved ? <Check size={12} /> : <Save size={12} />}
+            <span>{isSaved ? 'Saved' : 'Save'}</span>
           </button>
         </div>
       </header>

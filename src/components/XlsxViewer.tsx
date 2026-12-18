@@ -42,7 +42,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
     setActiveSheetIdx(0);
 
     if (!isTauriRuntime() || !file.fullPath) {
-      setError('Excel GridCraft engine requires the desktop Rust runtime and a local file path.');
+      setError('Spreadsheet viewer requires the desktop runtime and a local file path.');
       setLoading(false);
       return;
     }
@@ -160,7 +160,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: 10 }}>
         <Cpu size={18} className="animate-spin" />
-        <span>Parsing spreadsheet with GridCraft Rust engine...</span>
+        <span>Loading spreadsheet...</span>
       </div>
     );
   }
@@ -310,7 +310,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
         </div>
 
         <span style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-          Sheet {activeSheetIdx + 1} of {workbook?.sheets.length || 1} • GridCraft Rust Engine
+          Sheet {activeSheetIdx + 1} of {workbook?.sheets.length || 1}
         </span>
       </div>
     </div>

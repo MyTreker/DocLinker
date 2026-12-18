@@ -756,17 +756,13 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
 
         <span className="toolbar-sep" />
 
-        {/* Undo / Redo / Save */}
+        {/* Undo / Redo */}
         <div className="toolbar-group">
           <button className="tool-btn icon-only" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)" style={{ opacity: canUndo ? 1 : 0.35 }}>
             <Undo2 size={13} />
           </button>
           <button className="tool-btn icon-only" onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)" style={{ opacity: canRedo ? 1 : 0.35 }}>
             <Redo2 size={13} />
-          </button>
-          <button className={`tool-btn save-btn ${isSaved ? 'saved' : 'pending'}`} onClick={handleManualSave} title="Save File (Ctrl+S)">
-            {isSaved ? <Check size={13} /> : <Save size={13} />}
-            <span>{isSaved ? 'Saved' : 'Save'}</span>
           </button>
         </div>
 
@@ -799,6 +795,11 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               <span>Outline</span>
             </button>
           )}
+
+          <button className={`save-btn ${isSaved ? 'saved' : 'pending'}`} onClick={handleManualSave} title="Save File (Ctrl+S)">
+            {isSaved ? <Check size={12} /> : <Save size={12} />}
+            <span>{isSaved ? 'Saved' : 'Save'}</span>
+          </button>
         </div>
       </div>
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   FilePlus,
   X,
@@ -12,6 +12,7 @@ import {
 import type { MainDirectory } from '../types';
 import { createEmptyNotebook, serializeNotebook } from '../utils/jupyterUtils';
 import { extractYouTubeVideoId, extractYouTubePlaylistId } from '../utils/youtubeUtils';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface CreateNoteModalProps {
   mainDir: MainDirectory;
@@ -101,6 +102,13 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
   const [defaultExt, setDefaultExt] = useState<string>('md');
   const [ytLink, setYtLink] = useState<string>('');
   const targetFolder = (initialModuleName || '').replace(/^\//, '');
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useModalFocusTrap({
+    isOpen: true,
+    containerRef: modalRef,
+    onClose,
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -206,7 +214,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modern-create-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={modalRef} className="modern-create-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modern-create-header">
           <div className="modern-create-title">
             <FilePlus size={15} style={{ color: 'var(--primary)' }} />

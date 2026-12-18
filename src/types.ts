@@ -170,7 +170,14 @@ declare global {
       deleteItem: (itemPath: string) => Promise<boolean>;
       renameItem: (oldPath: string, newName: string) => Promise<{ success: boolean; newPath?: string; newName?: string; error?: string }>;
       copyItem?: (sourcePath: string, targetDir: string) => Promise<boolean>;
+      copyItemWithPath?: (sourcePath: string, targetDir: string) => Promise<string | null>;
       moveItem?: (sourcePath: string, targetDir: string) => Promise<boolean>;
+      moveItemWithPath?: (sourcePath: string, targetDir: string) => Promise<string | null>;
+      moveExactPath?: (sourcePath: string, destPath: string) => Promise<boolean>;
+      trashItemUndoable?: (itemPath: string) => Promise<string | null>;
+      setClipboardFiles?: (paths: string[], mode: 'copy' | 'cut') => Promise<boolean>;
+      getClipboardFiles?: () => Promise<{ paths: string[]; mode: 'copy' | 'cut' }>;
+      clearClipboardFiles?: () => Promise<boolean>;
       getServerStatus?: () => Promise<{ active: boolean; port: number; localUrl: string; networkUrl: string | null }>;
       onVaultUpdated?: (callback: (data: any) => void) => () => void;
       onFileChanged?: (callback: (data: { fullPath: string; content: string }) => void) => () => void;

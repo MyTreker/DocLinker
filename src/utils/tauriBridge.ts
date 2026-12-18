@@ -75,8 +75,22 @@ export function initTauriBridge(): void {
       invoke('rename_item', { oldPath, newName }),
     copyItem: (sourcePath: string, targetDir: string) =>
       invoke<boolean>('copy_item', { sourcePath, targetDir }),
+    copyItemWithPath: (sourcePath: string, targetDir: string) =>
+      invoke<string | null>('copy_item_with_path', { sourcePath, targetDir }),
     moveItem: (sourcePath: string, targetDir: string) =>
       invoke<boolean>('move_item', { sourcePath, targetDir }),
+    moveItemWithPath: (sourcePath: string, targetDir: string) =>
+      invoke<string | null>('move_item_with_path', { sourcePath, targetDir }),
+    moveExactPath: (sourcePath: string, destPath: string) =>
+      invoke<boolean>('move_exact_path', { sourcePath, destPath }),
+    trashItemUndoable: (itemPath: string) =>
+      invoke<string | null>('trash_item_undoable', { itemPath }),
+    setClipboardFiles: (paths: string[], mode: 'copy' | 'cut') =>
+      invoke<boolean>('set_clipboard_files', { paths, mode }),
+    getClipboardFiles: () =>
+      invoke<{ paths: string[]; mode: 'copy' | 'cut' }>('get_clipboard_files'),
+    clearClipboardFiles: () =>
+      invoke<boolean>('clear_clipboard_files'),
     openExternalUrl: (url: string) => invoke<boolean>('open_external_url', { url }),
     getSavedDirectory: () => invoke('get_saved_directory'),
     saveVaultList: (vaults: any[]) => invoke('save_vault_list', { vaults }),

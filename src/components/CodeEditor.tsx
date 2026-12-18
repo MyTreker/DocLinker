@@ -1240,9 +1240,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onConte
             onClick={handleManualSave}
             className={`save-status-pill ${isSaved ? 'saved' : 'pending'}`}
             title="Save File (Ctrl+S)"
-            style={{ cursor: 'pointer' }}
           >
-            {isSaved ? <Check size={13} /> : <Save size={13} />}
+            {isSaved ? <Check size={12} /> : <Save size={12} />}
             <span>{isSaved ? 'Saved' : 'Save'}</span>
           </button>
         </div>

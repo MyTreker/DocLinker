@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   Layers,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { FileItem } from '../types';
 import { generateFlashcardsFromNote } from '../utils/markdownUtils';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface FlashcardItem {
   id: string;
@@ -156,9 +157,17 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = React.memo(({ fil
     setUserAnswers({});
   }, []);
 
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap({
+    isOpen: true,
+    containerRef: modalRef,
+    onClose,
+  });
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
+        ref={modalRef}
         className="modal-content"
         style={{
           maxWidth: 680,

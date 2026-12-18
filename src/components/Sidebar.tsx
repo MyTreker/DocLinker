@@ -29,11 +29,11 @@ import {
   FileCode,
   PanelLeftOpen,
   PanelLeftClose,
-  Check,
   FilePlus,
   ListFilter,
   ChevronsDownUp,
-  Library
+  Library,
+  CheckSquare
 } from 'lucide-react';
 import { CodeFileBadge } from './CodeFileBadge';
 import type { FileItem, MainDirectory } from '../types';
@@ -41,6 +41,15 @@ import { getGlobalSession, saveGlobalSession } from '../utils/stateMemory';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { isTauriRuntime } from '../utils/craftViewers';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
+import {
+  canRedoFileOp,
+  canUndoFileOp,
+  clearFileHistory,
+  pushFileHistoryOp,
+  redoFileOp,
+  undoFileOp
+} from '../utils/fileHistory';
 
 interface SidebarProps {
   mainDir: MainDirectory;
@@ -56,6 +65,7 @@ interface SidebarProps {
   onDeleteItem: (item: FileItem) => void;
   onRenameItem: (item: FileItem, newName: string) => void;
   onOpenInNewTab?: (file: FileItem) => void;
+  onOpenMultipleFiles?: (files: FileItem[]) => void;
   selectedFilter: string;
   setSelectedFilter: (filter: string) => void;
   searchQuery: string;
@@ -80,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onDeleteItem,
   onRenameItem,
   onOpenInNewTab,
+  onOpenMultipleFiles,
   selectedFilter: _selectedFilter,
   setSelectedFilter: _setSelectedFilter,
   searchQuery,
@@ -96,6 +107,83 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   });
 
   const expandedFoldersTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState<boolean>(false);
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
+  const treeViewportRef = useRef<HTMLDivElement>(null);
+  const [marqueeRect, setMarqueeRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const justFinishedMarqueeRef = useRef<boolean>(false);
+
+  const toggleFileSelection = useCallback((fileId: string) => {
+    setSelectedFileIds(prev => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  }, []);
+
+  const collectSelectedFiles = useCallback((): FileItem[] => {
+    if (selectedFileIds.size === 0) return [];
+    const out: FileItem[] = [];
+    const walk = (items: FileItem[]) => {
+      for (const item of items) {
+        if (item.type !== 'folder' && selectedFileIds.has(item.id)) {
+          out.push(item);
+        }
+        if (item.children) walk(item.children);
+      }
+    };
+    walk(mainDir.files || []);
+    return out;
+  }, [mainDir.files, selectedFileIds]);
+
+  const handleOpenSelectedFiles = useCallback(() => {
+    const filesToOpen = collectSelectedFiles();
+    if (filesToOpen.length === 0) return;
+    if (onOpenMultipleFiles) {
+      onOpenMultipleFiles(filesToOpen);
+    } else if (onOpenInNewTab) {
+      filesToOpen.forEach((f) => onOpenInNewTab(f));
+    } else {
+      filesToOpen.forEach((f) => onSelectFile(f));
+    }
+    setSelectedFileIds(new Set());
+    setIsMultiSelectMode(false);
+  }, [collectSelectedFiles, onOpenMultipleFiles, onOpenInNewTab, onSelectFile]);
+
+  useEffect(() => {
+    setSelectedFileIds(new Set());
+    clearFileHistory();
+  }, [mainDir.path]);
+
+  useEffect(() => {
+    if (!isMultiSelectMode && selectedFileIds.size === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedFileIds(new Set());
+        setIsMultiSelectMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isMultiSelectMode, selectedFileIds.size]);
+
+  useEffect(() => {
+    if (selectedFileIds.size === 0) return;
+    const handleGlobalMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.minimal-context-menu')) return;
+      if (target.closest('[data-file-id]')) return;
+      if (treeViewportRef.current?.contains(target)) return;
+      setSelectedFileIds(new Set());
+      setIsMultiSelectMode(false);
+    };
+    window.addEventListener('mousedown', handleGlobalMouseDown);
+    return () => window.removeEventListener('mousedown', handleGlobalMouseDown);
+  }, [selectedFileIds.size]);
   useEffect(() => {
     if (expandedFoldersTimerRef.current) clearTimeout(expandedFoldersTimerRef.current);
     expandedFoldersTimerRef.current = setTimeout(() => {
@@ -291,27 +379,50 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           const targetDir = hit.targetDir;
           const norm = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
           const normTarget = norm(targetDir);
+          const normVault = mainDir.path ? norm(mainDir.path) : '';
 
-          let copiedAny = false;
+          let changedAny = false;
+          const recordedMoves: { sourcePath: string; destPath: string }[] = [];
+          const recordedCopies: { sourcePath: string; destPath: string }[] = [];
           for (const srcPath of payload.paths) {
             const normSrc = norm(srcPath);
             const srcParent = normSrc.split('/').slice(0, -1).join('/');
-            // Skip dropping onto self or same parent folder
-            if (!srcPath || normSrc === normTarget || srcParent === normTarget) continue;
+            // Skip dropping onto self, same parent folder, or own descendant
+            if (
+              !srcPath ||
+              normSrc === normTarget ||
+              srcParent === normTarget ||
+              normTarget.startsWith(normSrc + '/')
+            ) continue;
             try {
-              const ok = await invoke<boolean>('copy_item', {
+              const isInsideVault = Boolean(normVault && normSrc.startsWith(normVault + '/'));
+              const command = isInsideVault ? 'move_item_with_path' : 'copy_item_with_path';
+              const destPath = await invoke<string | null>(command, {
                 sourcePath: srcPath,
                 targetDir
               });
-              if (ok) copiedAny = true;
+              if (destPath) {
+                changedAny = true;
+                if (isInsideVault) {
+                  recordedMoves.push({ sourcePath: srcPath, destPath });
+                } else {
+                  recordedCopies.push({ sourcePath: srcPath, destPath });
+                }
+              }
             } catch {}
+          }
+          if (recordedMoves.length > 0) {
+            pushFileHistoryOp({ kind: 'move', items: recordedMoves });
+          }
+          if (recordedCopies.length > 0) {
+            pushFileHistoryOp({ kind: 'copy', items: recordedCopies });
           }
 
           if (hit.folderId) {
             const fid = hit.folderId;
             setExpandedFolders((prev) => ({ ...prev, [fid]: true }));
           }
-          if (copiedAny && onRefreshVault) {
+          if (changedAny && onRefreshVault) {
             onRefreshVault();
           }
         }
@@ -330,10 +441,24 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   }, [mainDir.path, onRefreshVault]);
 
   // Modals & Clipboard state
-  const [itemToDelete, setItemToDelete] = useState<FileItem | null>(null);
+  const [itemsToDelete, setItemsToDelete] = useState<FileItem[]>([]);
   const [itemToRename, setItemToRename] = useState<FileItem | null>(null);
   const [renameInputValue, setRenameInputValue] = useState<string>('');
-  const [clipboardItem, setClipboardItem] = useState<{ item: FileItem; mode: 'cut' | 'copy' } | null>(null);
+  const [clipboardItem, setClipboardItem] = useState<{ items: FileItem[]; mode: 'cut' | 'copy' } | null>(null);
+  const [systemClipboardFiles, setSystemClipboardFiles] = useState<{ paths: string[]; mode: 'copy' | 'cut' } | null>(null);
+  const [focusedItem, setFocusedItem] = useState<FileItem | null>(null);
+  const [explicitRootFocus, setExplicitRootFocus] = useState<boolean>(false);
+  const deleteModalRef = useRef<HTMLDivElement>(null);
+  const deleteConfirmBtnRef = useRef<HTMLButtonElement>(null);
+  const renameModalRef = useRef<HTMLFormElement>(null);
+  const vaultDeleteModalRef = useRef<HTMLFormElement>(null);
+
+  const closeDeleteModal = useCallback(() => setItemsToDelete([]), []);
+  const closeRenameModal = useCallback(() => setItemToRename(null), []);
+  const closeVaultDeleteModal = useCallback(() => {
+    setVaultToDelete(null);
+    setVaultConfirmNameInput('');
+  }, []);
 
   // Minimal Viewport-Clamped Context Menu State
   const menuRef = useRef<HTMLDivElement>(null);
@@ -347,7 +472,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   useEffect(() => {
     if (!contextMenu) return;
-    const handleCloseMenu = () => setContextMenu(null);
+    const handleCloseMenu = () => {
+      if (justFinishedMarqueeRef.current) return;
+      setContextMenu(null);
+    };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setContextMenu(null);
     };
@@ -412,6 +540,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   const toggleFolder = useCallback((folderId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    if (!e?.ctrlKey && !e?.metaKey && !e?.shiftKey) {
+      setSelectedFileIds(new Set());
+      setIsMultiSelectMode(false);
+    }
     setExpandedFolders(prev => ({ ...prev, [folderId]: !prev[folderId] }));
   }, []);
 
@@ -436,6 +568,23 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   // Vault Removal Confirmation state
   const [vaultToDelete, setVaultToDelete] = useState<{ name: string; path: string } | null>(null);
   const [vaultConfirmNameInput, setVaultConfirmNameInput] = useState<string>('');
+
+  useModalFocusTrap({
+    isOpen: itemsToDelete.length > 0,
+    containerRef: deleteModalRef,
+    initialFocusRef: deleteConfirmBtnRef,
+    onClose: closeDeleteModal,
+  });
+  useModalFocusTrap({
+    isOpen: Boolean(itemToRename),
+    containerRef: renameModalRef,
+    onClose: closeRenameModal,
+  });
+  useModalFocusTrap({
+    isOpen: Boolean(vaultToDelete),
+    containerRef: vaultDeleteModalRef,
+    onClose: closeVaultDeleteModal,
+  });
 
   const promptRemoveVault = (vault: { name: string; path: string }, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -479,6 +628,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     e.preventDefault();
     e.stopPropagation();
 
+    if (item) {
+      setFocusedItem(item);
+    }
+
+    if (window.electronAPI?.getClipboardFiles) {
+      window.electronAPI.getClipboardFiles()
+        .then((res) => {
+          if (res && res.paths.length > 0) {
+            setSystemClipboardFiles(res);
+          } else {
+            setSystemClipboardFiles(null);
+          }
+        })
+        .catch(() => {});
+    }
+
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -488,12 +653,253 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     });
   }, []);
 
-  const confirmDelete = () => {
-    if (itemToDelete) {
-      onDeleteItem(itemToDelete);
-      setItemToDelete(null);
+  const confirmDelete = async () => {
+    if (itemsToDelete.length > 0) {
+      for (const item of itemsToDelete) {
+        await onDeleteItem(item);
+      }
+      setItemsToDelete([]);
+      setSelectedFileIds(new Set());
+      setIsMultiSelectMode(false);
     }
   };
+
+  const copyOrCutItems = useCallback(async (items: FileItem[], mode: 'copy' | 'cut') => {
+    if (items.length === 0) return;
+    setClipboardItem({ items, mode });
+    const paths = items.map(resolveItemFullPath).filter(Boolean);
+    if (paths.length > 0) {
+      setSystemClipboardFiles({ paths, mode });
+      if (window.electronAPI?.setClipboardFiles) {
+        await window.electronAPI.setClipboardFiles(paths, mode).catch(() => false);
+      }
+    }
+  }, [resolveItemFullPath]);
+
+  const pasteClipboardToDir = useCallback(async (
+    targetDir: string,
+    overrideFiles?: { paths: string[]; mode: 'copy' | 'cut' } | null
+  ) => {
+    if (!targetDir) return;
+
+    if (overrideFiles && overrideFiles.paths.length > 0) {
+      const recordedMoves: { sourcePath: string; destPath: string }[] = [];
+      const recordedCopies: { sourcePath: string; destPath: string }[] = [];
+      for (const srcPath of overrideFiles.paths) {
+        if (!srcPath) continue;
+        if (overrideFiles.mode === 'cut') {
+          if (window.electronAPI?.moveItemWithPath) {
+            const destPath = await window.electronAPI.moveItemWithPath(srcPath, targetDir);
+            if (destPath) recordedMoves.push({ sourcePath: srcPath, destPath });
+          } else if (window.electronAPI?.moveItem) {
+            await window.electronAPI.moveItem(srcPath, targetDir);
+          }
+        } else if (window.electronAPI?.copyItemWithPath) {
+          const destPath = await window.electronAPI.copyItemWithPath(srcPath, targetDir);
+          if (destPath) recordedCopies.push({ sourcePath: srcPath, destPath });
+        } else if (window.electronAPI?.copyItem) {
+          await window.electronAPI.copyItem(srcPath, targetDir);
+        }
+      }
+      if (recordedMoves.length > 0) {
+        pushFileHistoryOp({ kind: 'move', items: recordedMoves });
+      }
+      if (recordedCopies.length > 0) {
+        pushFileHistoryOp({ kind: 'copy', items: recordedCopies });
+      }
+      if (overrideFiles.mode === 'cut') {
+        setClipboardItem(null);
+        setSystemClipboardFiles(null);
+        await window.electronAPI?.clearClipboardFiles?.().catch(() => false);
+      }
+      onSelectMainDirectory(mainDir.path);
+      return;
+    }
+
+    if (!clipboardItem) return;
+    const recordedMoves: { sourcePath: string; destPath: string }[] = [];
+    const recordedCopies: { sourcePath: string; destPath: string }[] = [];
+    for (const clipItem of clipboardItem.items) {
+      const srcPath = resolveItemFullPath(clipItem);
+      if (!srcPath) continue;
+      if (clipboardItem.mode === 'cut') {
+        if (window.electronAPI?.moveItemWithPath) {
+          const destPath = await window.electronAPI.moveItemWithPath(srcPath, targetDir);
+          if (destPath) recordedMoves.push({ sourcePath: srcPath, destPath });
+        } else if (window.electronAPI?.moveItem) {
+          await window.electronAPI.moveItem(srcPath, targetDir);
+        } else if (onMoveItem) {
+          await onMoveItem(clipItem, targetDir);
+        }
+      } else {
+        if (window.electronAPI?.copyItemWithPath) {
+          const destPath = await window.electronAPI.copyItemWithPath(srcPath, targetDir);
+          if (destPath) recordedCopies.push({ sourcePath: srcPath, destPath });
+        } else if (window.electronAPI?.copyItem) {
+          await window.electronAPI.copyItem(srcPath, targetDir);
+        } else if (onCopyItem) {
+          await onCopyItem(clipItem, targetDir);
+        }
+      }
+    }
+    if (recordedMoves.length > 0) {
+      pushFileHistoryOp({ kind: 'move', items: recordedMoves });
+    }
+    if (recordedCopies.length > 0) {
+      pushFileHistoryOp({ kind: 'copy', items: recordedCopies });
+    }
+    if (clipboardItem.mode === 'cut') {
+      setClipboardItem(null);
+      setSystemClipboardFiles(null);
+      await window.electronAPI?.clearClipboardFiles?.().catch(() => false);
+    }
+    onSelectMainDirectory(mainDir.path);
+  }, [clipboardItem, mainDir.path, onCopyItem, onMoveItem, onSelectMainDirectory, resolveItemFullPath]);
+
+  const handlePasteShortcut = useCallback(async (targetDir: string) => {
+    if (!targetDir) return;
+    if (window.electronAPI?.getClipboardFiles) {
+      try {
+        const sysClip = await window.electronAPI.getClipboardFiles();
+        if (sysClip && sysClip.paths.length > 0) {
+          await pasteClipboardToDir(targetDir, sysClip);
+          return;
+        }
+      } catch {
+        // Fallback to in-app clipboard state
+      }
+    }
+    if (clipboardItem) {
+      await pasteClipboardToDir(targetDir);
+    }
+  }, [clipboardItem, pasteClipboardToDir]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (itemsToDelete.length > 0 || itemToRename || vaultToDelete) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .xterm, [data-grid-editor]') || target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'z' && !e.shiftKey) {
+          if (canUndoFileOp()) {
+            e.preventDefault();
+            setContextMenu(null);
+            void undoFileOp().then((changed) => {
+              if (changed && mainDir.path) onSelectMainDirectory(mainDir.path);
+            });
+          }
+          return;
+        }
+        if ((key === 'y' && !e.shiftKey) || (key === 'z' && e.shiftKey)) {
+          if (canRedoFileOp()) {
+            e.preventDefault();
+            setContextMenu(null);
+            void redoFileOp().then((changed) => {
+              if (changed && mainDir.path) onSelectMainDirectory(mainDir.path);
+            });
+          }
+          return;
+        }
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'c' || key === 'x') {
+          const inSidebar = Boolean(target && sidebarRef.current?.contains(target));
+          const selectedText = window.getSelection()?.toString()?.trim() || '';
+          if (!inSidebar && selectedText.length > 0) {
+            return;
+          }
+
+          let itemsToClip: FileItem[] = [];
+          if (selectedFileIds.size > 0) {
+            itemsToClip = collectSelectedFiles();
+          } else if (focusedItem) {
+            itemsToClip = [focusedItem];
+          } else if (
+            activeFile &&
+            sidebarRef.current &&
+            (inSidebar || document.activeElement === document.body || sidebarRef.current.contains(document.activeElement))
+          ) {
+            itemsToClip = [activeFile];
+          }
+
+          if (itemsToClip.length > 0) {
+            e.preventDefault();
+            setContextMenu(null);
+            void copyOrCutItems(itemsToClip, key === 'x' ? 'cut' : 'copy');
+          }
+          return;
+        }
+
+        if (key === 'v') {
+          let targetDir = mainDir.path;
+          if (!explicitRootFocus) {
+            const refItem = focusedItem || activeFile;
+            if (refItem) {
+              if (refItem.type === 'folder') {
+                targetDir = resolveItemFullPath(refItem) || mainDir.path;
+              } else {
+                const full = resolveItemFullPath(refItem);
+                const lastSep = Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\'));
+                if (lastSep > 0) {
+                  targetDir = full.substring(0, lastSep);
+                }
+              }
+            }
+          }
+          if (targetDir) {
+            e.preventDefault();
+            setContextMenu(null);
+            void handlePasteShortcut(targetDir);
+          }
+          return;
+        }
+      }
+
+      if (e.key !== 'Delete') return;
+      if (selectedFileIds.size > 0) {
+        const selected = collectSelectedFiles();
+        if (selected.length > 0) {
+          e.preventDefault();
+          setContextMenu(null);
+          setItemsToDelete(selected);
+        }
+        return;
+      }
+      if (
+        activeFile &&
+        sidebarRef.current &&
+        (sidebarRef.current.contains(target) || document.activeElement === document.body || sidebarRef.current.contains(document.activeElement))
+      ) {
+        e.preventDefault();
+        setContextMenu(null);
+        setItemsToDelete([activeFile]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    activeFile,
+    collectSelectedFiles,
+    copyOrCutItems,
+    explicitRootFocus,
+    focusedItem,
+    handlePasteShortcut,
+    itemToRename,
+    itemsToDelete.length,
+    mainDir.path,
+    resolveItemFullPath,
+    selectedFileIds.size,
+    vaultToDelete
+  ]);
 
   const handleConfirmRename = (e: React.FormEvent) => {
     e.preventDefault();
@@ -509,11 +915,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
     if (isTauriRuntime()) {
       const fullPath = resolveItemFullPath(item);
-      if (fullPath) {
+      const pathsToDrag = (selectedFileIds.size > 0 && selectedFileIds.has(item.id))
+        ? collectSelectedFiles().map(f => resolveItemFullPath(f)).filter(Boolean)
+        : (fullPath ? [fullPath] : []);
+      if (pathsToDrag.length > 0) {
         e.preventDefault();
         setDraggedItem(item);
         invoke('start_native_drag', {
-          paths: [fullPath]
+          paths: pathsToDrag
         })
           .catch(() => {})
           .finally(() => {
@@ -629,9 +1038,20 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             onDragOver={(e) => handleDragOverFolder(e, file)}
             onDragLeave={handleDragLeaveFolder}
             onDrop={(e) => handleDropOnFolder(e, file)}
-            onClick={(e) => toggleFolder(file.id, e)}
-            onContextMenu={(e) => handleContextMenu(e, file)}
-            style={{ paddingLeft: padLeft }}
+            onClick={(e) => {
+              treeViewportRef.current?.focus({ preventScroll: true });
+              setFocusedItem(file);
+              setExplicitRootFocus(false);
+              toggleFolder(file.id, e);
+            }}
+            onContextMenu={(e) => {
+              setExplicitRootFocus(false);
+              handleContextMenu(e, file);
+            }}
+            style={{
+              paddingLeft: padLeft,
+              opacity: clipboardItem?.mode === 'cut' && clipboardItem.items.some(i => i.id === file.id) ? 0.55 : undefined
+            }}
           >
             <div className="tree-row-content">
               <div className={`chevron-icon-wrap ${isExpanded ? 'open' : ''}`}>
@@ -650,7 +1070,23 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           {isExpanded && (
             <div
               className="folder-children-container"
+              data-folder-id={file.id}
+              data-folder-fullpath={resolveItemFullPath(file)}
               style={{ '--tree-depth': depth } as React.CSSProperties}
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('.tree-item-row')) return;
+                e.stopPropagation();
+                treeViewportRef.current?.focus({ preventScroll: true });
+                setFocusedItem(file);
+                setExplicitRootFocus(false);
+              }}
+              onContextMenu={(e) => {
+                if ((e.target as HTMLElement).closest('.tree-item-row')) return;
+                e.stopPropagation();
+                setFocusedItem(file);
+                setExplicitRootFocus(false);
+                handleContextMenu(e, file);
+              }}
             >
               {sortedChildren.length > 0 ? (
                 sortedChildren.map(child => renderFileRow(child, depth + 1))
@@ -672,14 +1108,58 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       if (!nameMatch && !tagMatch) return null;
     }
 
+    const isMultiSelected = selectedFileIds.has(file.id);
+
     return (
       <div 
         key={file.id} 
-        draggable={true}
+        data-file-id={file.id}
+        draggable={!isMultiSelectMode}
         onDragStart={(e) => handleDragStart(e, file)}
-        className={`tree-item-row file-row ${isActive ? 'active' : ''} ${contextMenu?.item?.id === file.id ? 'context-target' : ''}`}
-        style={{ paddingLeft: padLeft }}
+        className={`tree-item-row file-row ${isActive ? 'active' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${contextMenu?.item?.id === file.id ? 'context-target' : ''}`}
+        style={{
+          paddingLeft: padLeft,
+          opacity: clipboardItem?.mode === 'cut' && clipboardItem.items.some(i => i.id === file.id) ? 0.55 : undefined
+        }}
         onClick={(e) => {
+          treeViewportRef.current?.focus({ preventScroll: true });
+          setFocusedItem(file);
+          setExplicitRootFocus(false);
+          if (justFinishedMarqueeRef.current) {
+            e.preventDefault();
+            return;
+          }
+          if (isMultiSelectMode) {
+            e.preventDefault();
+            toggleFileSelection(file.id);
+            return;
+          }
+          if (e.shiftKey) {
+            e.preventDefault();
+            setIsMultiSelectMode(true);
+            toggleFileSelection(file.id);
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && selectedFileIds.size > 0) {
+            e.preventDefault();
+            toggleFileSelection(file.id);
+            return;
+          }
+          if (selectedFileIds.size > 0 && selectedFileIds.has(file.id)) {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              x: e.clientX,
+              y: e.clientY,
+              clickX: e.clientX,
+              clickY: e.clientY,
+              item: null
+            });
+            return;
+          }
+          if (selectedFileIds.size > 0) {
+            setSelectedFileIds(new Set());
+          }
           if (e.ctrlKey || e.metaKey) {
             if (onOpenInNewTab) onOpenInNewTab(file);
             else onSelectFile(file);
@@ -688,6 +1168,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           }
         }}
         onDoubleClick={(e) => {
+          if (isMultiSelectMode) return;
           e.preventDefault();
           if (onOpenInNewTab) onOpenInNewTab(file);
           else onSelectFile(file);
@@ -980,7 +1461,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         </div>
       )}
 
-      {/* Modern Minimal Vault Switcher Popover */}
+      {/* Ultra-Minimal Vault Switcher Popover */}
       {showVaultDropdown && (() => {
         const vaultList = (mainDir.allVaults && mainDir.allVaults.length > 0)
           ? mainDir.allVaults
@@ -988,14 +1469,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
         return (
           <div className="simple-vault-dropdown" onClick={(e) => e.stopPropagation()}>
-            <div className="simple-vault-header">
-              <span>Vaults</span>
-              <span className="simple-vault-count">{vaultList.length}</span>
-            </div>
-
             <div className="simple-vault-list">
               {vaultList.length === 0 ? (
-                <div className="simple-vault-empty">No registered vaults</div>
+                <div className="simple-vault-empty">No vaults</div>
               ) : (
                 vaultList.map(vault => {
                   const isActive = vault.path === mainDir.path;
@@ -1010,28 +1486,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       title={vault.path}
                     >
                       <div className="simple-vault-name">
-                        <div className="simple-vault-icon-box">
-                          <BookOpen size={13} />
-                        </div>
-                        <div className="simple-vault-text">
-                          <span className="simple-vault-title">{vault.name}</span>
-                          {vault.path && <span className="simple-vault-path">{vault.path}</span>}
-                        </div>
+                        {isActive ? (
+                          <FolderOpen size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                        ) : (
+                          <Folder size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                        )}
+                        <span className="simple-vault-title">{vault.name}</span>
                       </div>
 
                       <div className="simple-vault-actions">
-                        {isActive && (
-                          <span className="simple-active-check" title="Active Vault">
-                            <Check size={14} />
-                          </span>
-                        )}
                         <button
                           type="button"
                           className="simple-remove-btn"
                           onClick={(e) => promptRemoveVault(vault, e)}
                           title={`Remove ${vault.name}`}
                         >
-                          <X size={12} />
+                          <X size={11} />
                         </button>
                       </div>
                     </div>
@@ -1050,8 +1520,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 onSelectMainDirectory();
               }}
             >
-              <FolderPlus size={14} />
-              <span>Open Vault Folder...</span>
+              <FolderPlus size={13} />
+              <span>Open Folder...</span>
             </button>
           </div>
         );
@@ -1139,11 +1609,99 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
       {/* 7. Hierarchical Folder Tree Stream */}
       <div
+        ref={treeViewportRef}
+        tabIndex={-1}
         className={`sidebar-tree-viewport ${isRootDropTarget ? 'drop-target-root' : ''}`}
+        style={{ outline: 'none' }}
         onDragOver={handleDragOverRoot}
         onDragLeave={handleDragLeaveRoot}
         onDrop={handleDropOnRoot}
-        onContextMenu={(e) => handleContextMenu(e, null)}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const target = e.target as HTMLElement;
+          if (target.closest('button, input, textarea')) return;
+          treeViewportRef.current?.focus({ preventScroll: true });
+          const onRow = Boolean(target.closest('.tree-item-row'));
+          // Allow drag-box selection anywhere in multi-select mode, with Shift+Drag, or from empty space
+          if (!isMultiSelectMode && onRow && !e.shiftKey) return;
+
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const baseSelection = e.ctrlKey || e.metaKey || e.shiftKey ? new Set(selectedFileIds) : new Set<string>();
+          let draggingBox = false;
+          let latestSelectedCount = baseSelection.size;
+
+          const onMove = (ev: MouseEvent) => {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            if (!draggingBox && Math.hypot(dx, dy) < 6) return;
+            if (!draggingBox) {
+              draggingBox = true;
+            }
+
+            const left = Math.min(startX, ev.clientX);
+            const top = Math.min(startY, ev.clientY);
+            const width = Math.abs(dx);
+            const height = Math.abs(dy);
+            const right = left + width;
+            const bottom = top + height;
+            setMarqueeRect({ left, top, width, height });
+
+            const host = treeViewportRef.current;
+            if (!host) return;
+            const nextSelected = new Set(baseSelection);
+            const rows = host.querySelectorAll<HTMLElement>('[data-file-id]');
+            rows.forEach((rowEl) => {
+              const id = rowEl.dataset.fileId;
+              if (!id) return;
+              const r = rowEl.getBoundingClientRect();
+              const intersects = r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom;
+              if (intersects) {
+                nextSelected.add(id);
+              }
+            });
+            latestSelectedCount = nextSelected.size;
+            setSelectedFileIds(nextSelected);
+          };
+
+          const onUp = (ev: MouseEvent) => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            setMarqueeRect(null);
+            if (draggingBox) {
+              justFinishedMarqueeRef.current = true;
+              setTimeout(() => {
+                justFinishedMarqueeRef.current = false;
+              }, 80);
+              if (latestSelectedCount > 0) {
+                setContextMenu({
+                  x: ev.clientX,
+                  y: ev.clientY,
+                  clickX: ev.clientX,
+                  clickY: ev.clientY,
+                  item: null
+                });
+              }
+            } else if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+              setSelectedFileIds(new Set());
+              setIsMultiSelectMode(false);
+              if (!target.closest('.tree-item-row') && !target.closest('.folder-children-container')) {
+                setFocusedItem(null);
+                setExplicitRootFocus(true);
+              }
+            }
+          };
+
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        onContextMenu={(e) => {
+          if (!(e.target as HTMLElement).closest('.tree-item-row') && !(e.target as HTMLElement).closest('.folder-children-container')) {
+            setFocusedItem(null);
+            setExplicitRootFocus(true);
+          }
+          handleContextMenu(e, null);
+        }}
       >
         {sortedRootFiles.length > 0 ? (
           sortedRootFiles.map(item => renderFileRow(item, 0))
@@ -1153,6 +1711,25 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Marquee Drag-Select Box */}
+      {marqueeRect && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+            border: '1px solid color-mix(in srgb, var(--primary) 80%, transparent)',
+            background: 'color-mix(in srgb, var(--primary) 10%, transparent)',
+            borderRadius: 3,
+            pointerEvents: 'none',
+            zIndex: 9999,
+          }}
+        />,
+        document.body
+      )}
 
       {/* ────────────────── MINIMAL CONTEXT MENU OVERLAY ────────────────── */}
       {contextMenu && createPortal(
@@ -1169,6 +1746,78 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         >
           {contextMenu.item === null ? (
             <>
+              {selectedFileIds.size > 0 && (
+                <>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      handleOpenSelectedFiles();
+                      setContextMenu(null);
+                    }}
+                  >
+                    <ExternalLink size={14} style={{ color: 'var(--primary)' }} />
+                    <span className="menu-label" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                      Open Selected ({selectedFileIds.size})
+                    </span>
+                  </button>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        void copyOrCutItems(selected, 'cut');
+                      }
+                      setSelectedFileIds(new Set());
+                      setIsMultiSelectMode(false);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Scissors size={14} />
+                    <span className="menu-label">Move (Cut) Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        void copyOrCutItems(selected, 'copy');
+                      }
+                      setSelectedFileIds(new Set());
+                      setIsMultiSelectMode(false);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Copy size={14} />
+                    <span className="menu-label">Copy Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <button
+                    className="minimal-menu-item destructive"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        setItemsToDelete(selected);
+                      }
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span className="menu-label">Delete Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      setSelectedFileIds(new Set());
+                      setIsMultiSelectMode(false);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <X size={14} />
+                    <span className="menu-label">Clear Selection</span>
+                  </button>
+                  <div className="minimal-menu-divider" />
+                </>
+              )}
+
               <button
                 className="minimal-menu-item"
                 onClick={() => {
@@ -1205,40 +1854,29 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 </button>
               )}
 
-              {clipboardItem && (
+              {(clipboardItem || (systemClipboardFiles && systemClipboardFiles.paths.length > 0)) && (() => {
+                const pasteCount = systemClipboardFiles?.paths.length || clipboardItem?.items.length || 0;
+                return (
                 <>
                   <div className="minimal-menu-divider" />
                   <button
                     className="minimal-menu-item"
                     onClick={async () => {
-                      const srcPath = clipboardItem.item.fullPath || clipboardItem.item.path;
-                      const targetDir = mainDir.path;
-                      if (srcPath && targetDir) {
-                        if (clipboardItem.mode === 'cut') {
-                          if (window.electronAPI?.moveItem) {
-                            await window.electronAPI.moveItem(srcPath, targetDir);
-                          } else if (onMoveItem) {
-                            await onMoveItem(clipboardItem.item, targetDir);
-                          }
-                          setClipboardItem(null);
-                        } else {
-                          if (window.electronAPI?.copyItem) {
-                            await window.electronAPI.copyItem(srcPath, targetDir);
-                          } else if (onCopyItem) {
-                            await onCopyItem(clipboardItem.item, targetDir);
-                          }
-                        }
-                        onSelectMainDirectory(mainDir.path);
+                      if (mainDir.path) {
+                        await pasteClipboardToDir(mainDir.path, systemClipboardFiles);
                       }
                       setContextMenu(null);
                     }}
                   >
                     <Clipboard size={14} />
-                    <span className="menu-label">Paste into Vault</span>
+                    <span className="menu-label">
+                      Paste {pasteCount > 1 ? `${pasteCount} Items ` : ''}into Vault
+                    </span>
                     <span className="menu-shortcut">Ctrl+V</span>
                   </button>
                 </>
-              )}
+                );
+              })()}
             </>
           ) : (() => {
             const menuItem = contextMenu.item;
@@ -1282,6 +1920,82 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             </>
           ) : (
             <>
+              {selectedFileIds.size > 0 && (
+                <>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      handleOpenSelectedFiles();
+                      setContextMenu(null);
+                    }}
+                  >
+                    <ExternalLink size={14} style={{ color: 'var(--primary)' }} />
+                    <span className="menu-label" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                      Open Selected ({selectedFileIds.size})
+                    </span>
+                  </button>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        void copyOrCutItems(selected, 'cut');
+                      }
+                      setSelectedFileIds(new Set());
+                      setIsMultiSelectMode(false);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Scissors size={14} />
+                    <span className="menu-label">Move (Cut) Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <button
+                    className="minimal-menu-item"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        void copyOrCutItems(selected, 'copy');
+                      }
+                      setSelectedFileIds(new Set());
+                      setIsMultiSelectMode(false);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Copy size={14} />
+                    <span className="menu-label">Copy Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <button
+                    className="minimal-menu-item destructive"
+                    onClick={() => {
+                      const selected = collectSelectedFiles();
+                      if (selected.length > 0) {
+                        setItemsToDelete(selected);
+                      }
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span className="menu-label">Delete Selected ({selectedFileIds.size})</span>
+                  </button>
+                  <div className="minimal-menu-divider" />
+                </>
+              )}
+
+              <button
+                className="minimal-menu-item"
+                onClick={() => {
+                  setIsMultiSelectMode(true);
+                  toggleFileSelection(menuItem.id);
+                  setContextMenu(null);
+                }}
+              >
+                <CheckSquare size={14} />
+                <span className="menu-label">
+                  {selectedFileIds.has(menuItem.id) ? 'Deselect File' : 'Select for Multi-Open'}
+                </span>
+                <span className="menu-shortcut">Shift+Click</span>
+              </button>
+
               {onOpenInNewTab && (
                 <button
                   className="minimal-menu-item"
@@ -1345,7 +2059,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className="minimal-menu-item"
             onClick={() => {
-              setClipboardItem({ item: menuItem, mode: 'cut' });
+              void copyOrCutItems([menuItem], 'cut');
               setContextMenu(null);
             }}
           >
@@ -1358,7 +2072,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className="minimal-menu-item"
             onClick={() => {
-              setClipboardItem({ item: menuItem, mode: 'copy' });
+              void copyOrCutItems([menuItem], 'copy');
               setContextMenu(null);
             }}
           >
@@ -1368,7 +2082,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           </button>
 
           {/* Paste Item */}
-          {clipboardItem && (
+          {(clipboardItem || (systemClipboardFiles && systemClipboardFiles.paths.length > 0)) && (() => {
+            const pasteCount = systemClipboardFiles?.paths.length || clipboardItem?.items.length || 0;
+            return (
             <button
               className="minimal-menu-item"
               onClick={async () => {
@@ -1376,39 +2092,27 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 let targetDir = mainDir.path;
 
                 if (isFolder) {
-                  targetDir = menuItem.fullPath || menuItem.path || mainDir.path;
-                } else if (menuItem.fullPath) {
-                  const lastSep = Math.max(menuItem.fullPath.lastIndexOf('/'), menuItem.fullPath.lastIndexOf('\\'));
-                  targetDir = lastSep > 0 ? menuItem.fullPath.substring(0, lastSep) : mainDir.path;
+                  targetDir = resolveItemFullPath(menuItem) || mainDir.path;
+                } else {
+                  const full = resolveItemFullPath(menuItem);
+                  const lastSep = Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\'));
+                  targetDir = lastSep > 0 ? full.substring(0, lastSep) : mainDir.path;
                 }
 
-                const srcPath = clipboardItem.item.fullPath || clipboardItem.item.path;
-
-                if (srcPath && targetDir) {
-                  if (clipboardItem.mode === 'cut') {
-                    if (window.electronAPI?.moveItem) {
-                      await window.electronAPI.moveItem(srcPath, targetDir);
-                    } else if (onMoveItem) {
-                      await onMoveItem(clipboardItem.item, targetDir);
-                    }
-                    setClipboardItem(null);
-                  } else {
-                    if (window.electronAPI?.copyItem) {
-                      await window.electronAPI.copyItem(srcPath, targetDir);
-                    } else if (onCopyItem) {
-                      await onCopyItem(clipboardItem.item, targetDir);
-                    }
-                  }
-                  onSelectMainDirectory(mainDir.path);
+                if (targetDir) {
+                  await pasteClipboardToDir(targetDir, systemClipboardFiles);
                 }
                 setContextMenu(null);
               }}
             >
               <Clipboard size={14} />
-              <span className="menu-label">Paste into {menuItem.type === 'folder' ? menuItem.name : 'Folder'}</span>
+              <span className="menu-label">
+                Paste {pasteCount > 1 ? `${pasteCount} Items ` : ''}into {menuItem.type === 'folder' ? menuItem.name : 'Folder'}
+              </span>
               <span className="menu-shortcut">Ctrl+V</span>
             </button>
-          )}
+            );
+          })()}
 
           {/* Copy File Path */}
           <button
@@ -1444,7 +2148,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className="minimal-menu-item destructive"
             onClick={() => {
-              setItemToDelete(menuItem);
+              setItemsToDelete([menuItem]);
               setContextMenu(null);
             }}
           >
@@ -1460,20 +2164,28 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       )}
 
       {/* Delete Item Confirmation Modal (React Portal - Center Screen) */}
-      {itemToDelete && createPortal(
-        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 420, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', animation: 'modalSlideIn 0.18s ease-out' }}>
+      {itemsToDelete.length > 0 && createPortal(
+        <div className="modal-overlay" onClick={closeDeleteModal} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div ref={deleteModalRef} onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 420, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', animation: 'modalSlideIn 0.18s ease-out' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#ef4444', marginBottom: 12 }}>
               <AlertTriangle size={24} />
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>Confirm Deletion</h3>
             </div>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.5, marginBottom: 20 }}>
-              Are you sure you want to delete <strong style={{ color: 'var(--text-main)' }}>{itemToDelete.name}</strong>?
-              {itemToDelete.type === 'folder' && ' All notes and subfolders inside will also be permanently removed.'}
+              {itemsToDelete.length === 1 ? (
+                <>
+                  Are you sure you want to delete <strong style={{ color: 'var(--text-main)' }}>{itemsToDelete[0].name}</strong>?
+                  {itemsToDelete[0].type === 'folder' && ' All notes and subfolders inside will also be permanently removed.'}
+                </>
+              ) : (
+                <>
+                  Are you sure you want to delete <strong style={{ color: 'var(--text-main)' }}>{itemsToDelete.length} selected files</strong>? This action cannot be undone.
+                </>
+              )}
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button className="tool-btn" style={{ padding: '8px 16px', fontWeight: 700 }} onClick={() => setItemToDelete(null)}>Cancel</button>
-              <button style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '8px 16px', fontWeight: 700, borderRadius: 8, cursor: 'pointer' }} onClick={confirmDelete}>Delete</button>
+              <button type="button" className="tool-btn" style={{ padding: '8px 16px', fontWeight: 700 }} onClick={closeDeleteModal}>Cancel</button>
+              <button ref={deleteConfirmBtnRef} type="button" style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '8px 16px', fontWeight: 700, borderRadius: 8, cursor: 'pointer' }} onClick={confirmDelete}>Delete</button>
             </div>
           </div>
         </div>,
@@ -1482,8 +2194,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
       {/* Rename Item Modal (React Portal - Center Screen) */}
       {itemToRename && createPortal(
-        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <form onSubmit={handleConfirmRename} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 420, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', animation: 'modalSlideIn 0.18s ease-out' }}>
+        <div className="modal-overlay" onClick={closeRenameModal} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <form ref={renameModalRef} onClick={(e) => e.stopPropagation()} onSubmit={handleConfirmRename} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 420, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', animation: 'modalSlideIn 0.18s ease-out' }}>
             <h3 style={{ margin: '0 0 14px', fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)' }}>Rename {itemToRename.type === 'folder' ? 'Folder' : 'File'}</h3>
             <input
               type="text"
@@ -1504,8 +2216,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
       {/* Remove Vault Confirmation Modal (React Portal - Center Screen) */}
       {vaultToDelete && createPortal(
-        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <form onSubmit={(e) => { e.preventDefault(); confirmVaultDelete(); }} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 440, width: '90%', boxShadow: '0 24px 60px rgba(0,0,0,0.6)', animation: 'modalSlideIn 0.18s ease-out' }}>
+        <div className="modal-overlay" onClick={closeVaultDeleteModal} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 9999999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <form ref={vaultDeleteModalRef} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); confirmVaultDelete(); }} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, maxWidth: 440, width: '90%', boxShadow: '0 24px 60px rgba(0,0,0,0.6)', animation: 'modalSlideIn 0.18s ease-out' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: '#ef4444', marginBottom: 14 }}>
               <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <AlertTriangle size={22} style={{ color: '#ef4444' }} />

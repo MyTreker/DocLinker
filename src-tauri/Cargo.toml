@@ -21,6 +21,7 @@ notify = "7"
 base64 = "0.22"
 open = "5"
 png = "0.17"
+calamine = "0.40"
 
 # ArtCraft pure-Rust format engines (storytold/craft-libs)
 craft-csv = { path = "vendor/craft-libs/crates/csv" }
@@ -63,7 +64,11 @@ windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
   "Win32_System_WinRT",
+  "Win32_UI_Shell",
   "Win32_UI_Shell_PropertiesSystem",
 ] }
 

@@ -26,7 +26,7 @@ export function getFileType(fileName: string): { type: FileType; extension: stri
     return { type: 'xlsx', extension: ext };
   } else if (['pptx', 'ppt', 'ppsx', 'pps', 'pptm', 'potx', 'pot', 'potm', 'odp'].includes(ext)) {
     return { type: 'pptx', extension: ext };
-  } else if (ext === 'csv') {
+  } else if (ext === 'csv' || ext === 'tsv') {
     return { type: 'csv', extension: ext };
   } else if (ext === 'ipynb') {
     return { type: 'ipynb', extension: ext };
