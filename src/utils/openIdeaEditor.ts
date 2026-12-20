@@ -16,6 +16,10 @@ import { sql } from '@codemirror/lang-sql';
 import { markdown } from '@codemirror/lang-markdown';
 import { xml } from '@codemirror/lang-xml';
 import { yaml } from '@codemirror/lang-yaml';
+import { go } from '@codemirror/lang-go';
+import { StreamLanguage } from '@codemirror/language';
+import { csharp } from '@codemirror/legacy-modes/mode/clike';
+import { lua } from '@codemirror/legacy-modes/mode/lua';
 
 export interface CodeSymbol {
   name: string;
@@ -256,15 +260,15 @@ export const CODE_THEMES: CodeThemeMeta[] = (Object.keys(THEME_SPECS) as CodeThe
 }));
 
 export function getCodeThemeMeta(id: CodeThemeId): CodeThemeMeta {
-  const spec = THEME_SPECS[id] || THEME_SPECS['openidea-dark'];
-  return { id: THEME_SPECS[id] ? id : 'openidea-dark', name: spec.name, ui: spec.ui };
+  const spec = THEME_SPECS[id] || THEME_SPECS['github-light'];
+  return { id: THEME_SPECS[id] ? id : 'github-light', name: spec.name, ui: spec.ui };
 }
 
 /**
  * Builds the CodeMirror 6 theme + syntax highlighting extensions for the chosen IDE theme.
  */
-export function createOpenIdeaTheme(fontSize: number, themeId: CodeThemeId = 'openidea-dark'): Extension {
-  const spec = THEME_SPECS[themeId] || THEME_SPECS['openidea-dark'];
+export function createOpenIdeaTheme(fontSize: number, themeId: CodeThemeId = 'github-light'): Extension {
+  const spec = THEME_SPECS[themeId] || THEME_SPECS['github-light'];
   const { ui, tokens } = spec;
 
   const editorTheme = EditorView.theme(
@@ -428,6 +432,13 @@ export function getLanguageExtension(extOrType: string): Extension {
       return rust();
     case 'java':
       return java();
+    case 'go':
+      return go();
+    case 'cs':
+    case 'csharp':
+      return StreamLanguage.define(csharp);
+    case 'lua':
+      return StreamLanguage.define(lua);
     case 'c':
     case 'h':
     case 'cpp':
@@ -478,6 +489,10 @@ export function getLanguageDisplayName(extOrType: string): string {
     rs: 'Rust',
     rust: 'Rust',
     java: 'Java',
+    go: 'Go',
+    cs: 'C#',
+    csharp: 'C#',
+    lua: 'Lua',
     c: 'C',
     h: 'C Header',
     cpp: 'C++',
@@ -816,6 +831,15 @@ export function buildRunCommandForFile(filePath: string, extOrType: string): str
     case 'rs':
     case 'rust':
       return `rustc ${quoted} -o ${exe} && ${exe}`;
+    case 'go':
+      return `go run ${quoted}`;
+    case 'cs':
+    case 'csharp':
+      // Single-file C# (top-level statements / .NET 6+): `dotnet run <file>` is
+      // not supported; compile into a temp project dir then run the dll.
+      return `dotnet run --project ${quoted}`;
+    case 'lua':
+      return `lua ${quoted}`;
     default:
       return null;
   }

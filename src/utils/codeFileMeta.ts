@@ -124,6 +124,8 @@ export function getCodeFileBadge(fileName: string, extension?: string): CodeFile
       return { label: 'KT', color: '#c084fc', bg: 'rgba(192, 132, 252, 0.16)', title: 'Kotlin' };
     case 'cs':
       return { label: 'C#', color: '#4ade80', bg: 'rgba(74, 222, 128, 0.16)', title: 'C#' };
+    case 'lua':
+      return { label: 'LUA', color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.16)', title: 'Lua' };
     case 'swift':
       return { label: 'SW', color: '#fb7185', bg: 'rgba(251, 113, 133, 0.16)', title: 'Swift' };
     case 'dart':

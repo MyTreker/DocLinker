@@ -4,6 +4,7 @@ node_modules/
 
 # Production Build Output
 dist/
+dist_old_build*/
 dist-ssr/
 dist_app/
 dist_pack/
@@ -75,5 +76,8 @@ Desktop.ini
 # Agent Scratch & System Files
 .gemini/
 scratch/
+.workbuddy/
 *.tmp
+*.miora
 
+/nodirlogo.ico

@@ -123,10 +123,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Code Editor persistent preferences
   const [codeTheme, setCodeTheme] = useState<CodeThemeId>(() => {
     try {
-      const saved = localStorage.getItem('notestack_code_theme') as CodeThemeId | null;
-      return saved && CODE_THEMES.some((t) => t.id === saved) ? saved : 'openidea-dark';
+      const saved = localStorage.getItem('notestack_code_theme_v2') as CodeThemeId | null;
+      return saved && CODE_THEMES.some((t) => t.id === saved) ? saved : 'github-light';
     } catch {
-      return 'openidea-dark';
+      return 'github-light';
     }
   });
   const [codeFontSize, setCodeFontSize] = useState<number>(() => {
@@ -184,7 +184,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       if (patch.theme !== undefined) {
         setCodeTheme(patch.theme);
-        localStorage.setItem('notestack_code_theme', patch.theme);
+        localStorage.setItem('notestack_code_theme_v2', patch.theme);
       }
       if (patch.fontSize !== undefined) {
         setCodeFontSize(patch.fontSize);

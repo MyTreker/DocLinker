@@ -7,6 +7,7 @@ import { PdfViewer } from './components/PdfViewer';
 import { DocxViewer } from './components/DocxViewer';
 import { XlsxViewer } from './components/XlsxViewer';
 import { PptxViewer } from './components/PptxViewer';
+import { HtmlViewer } from './components/HtmlViewer';
 import { ImageViewer } from './components/ImageViewer';
 import { SvgViewer } from './components/SvgViewer';
 import { VideoViewer } from './components/VideoViewer';
@@ -191,11 +192,11 @@ export function App() {
   const [targetModuleName, setTargetModuleName] = useState<string | undefined>(undefined);
 
   const [settings, setSettings] = useState<ReadingSettings>(() => {
-    let savedTheme: any = 'full-black';
+    let savedTheme: any = 'light';
     let savedHideDotFolders = true;
     let savedUiScale = 100;
     try {
-      savedTheme = localStorage.getItem('notestack_permanent_theme_v1') || 'full-black';
+      savedTheme = localStorage.getItem('notestack_permanent_theme_v2') || 'light';
       const rawHide = localStorage.getItem('notestack_hide_dot_folders_v1');
       if (rawHide !== null) savedHideDotFolders = rawHide === 'true';
       const rawScale = Number(localStorage.getItem('notestack_ui_scale_v1'));
@@ -275,14 +276,14 @@ export function App() {
           if (
             primaryLaunch?.fullPath &&
             (primaryType === 'image' || primaryType === 'audio' || primaryType === 'video') &&
-            window.electronAPI?.scanDirectory
+            window.fileAPI?.scanDirectory
           ) {
             try {
               const parentDir = primaryLaunch.fullPath.replace(/[\\/][^\\/]+$/, '');
               if (parentDir) {
                 const scanned = isTauriRuntime()
                   ? await invoke<any>('scan_directory', { dirPath: parentDir, persist: false })
-                  : await window.electronAPI.scanDirectory(parentDir);
+                  : await window.fileAPI.scanDirectory(parentDir);
                 const dirItems: FileItem[] = Array.isArray(scanned) ? scanned : (scanned?.files || []);
                 const flat = flattenAllMediaFiles(dirItems);
                 importedMediaFiles = flat.filter((item) => {
@@ -299,7 +300,7 @@ export function App() {
 
           setMainDir({
             ...EMPTY_MAIN_DIRECTORY,
-            name: 'noDir',
+            name: 'DocLinker',
             path: '',
             subDirectories: [],
             files: importedMediaFiles,
@@ -533,9 +534,9 @@ export function App() {
 
   // Real-time live synchronization for file system changes
   useEffect(() => {
-    if (!window.electronAPI) return;
+    if (!window.fileAPI) return;
 
-    const unSubVault = window.electronAPI.onVaultUpdated?.((updatedDir) => {
+    const unSubVault = window.fileAPI.onVaultUpdated?.((updatedDir) => {
       setMainDir(prev => ({
         ...prev,
         name: updatedDir.name || prev.name,
@@ -546,7 +547,7 @@ export function App() {
       }));
     });
 
-    const unSubFile = window.electronAPI.onFileChanged?.(({ fullPath, content }) => {
+    const unSubFile = window.fileAPI.onFileChanged?.(({ fullPath, content }) => {
       if (!fullPath || content === undefined) return;
       const norm = (p?: string) => (p || '').replace(/\\/g, '/').toLowerCase();
       const targetNorm = norm(fullPath);
@@ -585,7 +586,7 @@ export function App() {
       });
     });
 
-    const unSubDelete = (window.electronAPI as any).onFileDeleted?.(({ fullPath }: { fullPath: string }) => {
+    const unSubDelete = (window.fileAPI as any).onFileDeleted?.(({ fullPath }: { fullPath: string }) => {
       if (!fullPath) return;
       const norm = (p?: string) => (p || '').replace(/\\/g, '/').toLowerCase();
       const targetNorm = norm(fullPath);
@@ -821,9 +822,9 @@ export function App() {
     if (matched) {
       const loadedFile = await ensureFileContentLoaded(matched);
       handleSelectFile(loadedFile);
-    } else if (window.electronAPI?.readFileText && cleanPath) {
+    } else if (window.fileAPI?.readFileText && cleanPath) {
       try {
-        const fileContent = await window.electronAPI.readFileText(cleanPath);
+        const fileContent = await window.fileAPI.readFileText(cleanPath);
         const fileName = cleanPath.split(/[/\\]/).pop() || targetPathOrName;
         const fileTypeInfo = getFileType(fileName);
         const dynamicFile: FileItem = {
@@ -1296,7 +1297,7 @@ export function App() {
         return;
       }
 
-      // Ctrl+Shift+N -> Open New noDir Window
+      // Ctrl+Shift+N -> Open New DocLinker Window
       if (mod && e.shiftKey && !e.altKey && key === 'n') {
         if (isTauriRuntime()) {
           e.preventDefault();
@@ -1479,9 +1480,9 @@ export function App() {
       // Only write to disk if the AI content differs from the template content
       // that createNewMarkdownFile already wrote
       newFile.content = initialText;
-      if (newFile.fullPath && window.electronAPI?.writeFileText) {
+      if (newFile.fullPath && window.fileAPI?.writeFileText) {
         // Direct Electron write is faster than saveFileToDisk for known fullPath
-        await window.electronAPI.writeFileText(newFile.fullPath, initialText);
+        await window.fileAPI.writeFileText(newFile.fullPath, initialText);
       } else {
         await saveFileToDisk(newFile, initialText, mainDir.path);
       }
@@ -1628,8 +1629,8 @@ export function App() {
     const loadedSource = (source.content !== undefined) ? source : await ensureFileContentLoaded(source);
     const contentToCopy = loadedSource.content || '';
 
-    if (window.electronAPI?.writeFileText) {
-      await window.electronAPI.writeFileText(destFullPath, contentToCopy);
+    if (window.fileAPI?.writeFileText) {
+      await window.fileAPI.writeFileText(destFullPath, contentToCopy);
     }
 
     const newFileItem: FileItem = {
@@ -1706,8 +1707,8 @@ export function App() {
 
     if (source.fullPath?.replace(/\\/g, '/') === destFullPath || source.path === newRelPath) return;
 
-    if (window.electronAPI?.moveItemWithPath && source.fullPath) {
-      const movedDest = await window.electronAPI.moveItemWithPath(source.fullPath, destDirFullPath);
+    if (window.fileAPI?.moveItemWithPath && source.fullPath) {
+      const movedDest = await window.fileAPI.moveItemWithPath(source.fullPath, destDirFullPath);
       if (!movedDest) return;
       destFullPath = movedDest;
       pushFileHistoryOp({ kind: 'move', items: [{ sourcePath: source.fullPath, destPath: movedDest }] });
@@ -1718,11 +1719,11 @@ export function App() {
     const loadedSource = (source.content !== undefined) ? source : await ensureFileContentLoaded(source);
     const contentToMove = loadedSource.content || '';
 
-    if (window.electronAPI?.deleteItem && source.fullPath) {
-      await window.electronAPI.deleteItem(source.fullPath);
+    if (window.fileAPI?.deleteItem && source.fullPath) {
+      await window.fileAPI.deleteItem(source.fullPath);
     }
-    if (window.electronAPI?.writeFileText) {
-      await window.electronAPI.writeFileText(destFullPath, contentToMove);
+    if (window.fileAPI?.writeFileText) {
+      await window.fileAPI.writeFileText(destFullPath, contentToMove);
     }
     if (source.fullPath) {
       pushFileHistoryOp({ kind: 'move', items: [{ sourcePath: source.fullPath, destPath: destFullPath }] });
@@ -1817,8 +1818,8 @@ export function App() {
 
   const handleDeleteItem = async (item: FileItem) => {
     let success = false;
-    if (window.electronAPI?.trashItemUndoable && item.fullPath) {
-      const trashPath = await window.electronAPI.trashItemUndoable(item.fullPath);
+    if (window.fileAPI?.trashItemUndoable && item.fullPath) {
+      const trashPath = await window.fileAPI.trashItemUndoable(item.fullPath);
       if (trashPath) {
         success = true;
         pushFileHistoryOp({
@@ -2059,6 +2060,8 @@ export function App() {
         return <XlsxViewer key={key} file={file} />;
       case 'pptx':
         return <PptxViewer key={key} file={file} settings={settings} />;
+      case 'html':
+        return <HtmlViewer key={key} file={file} />;
       default:
         return (
           <div key={key} style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -2322,7 +2325,7 @@ export function App() {
             letterSpacing: '0.05em',
             fontFamily: 'var(--font-body)'
           }}>
-            Restoring noDir Session...
+            Restoring DocLinker Session...
           </div>
         </div>
       )}
@@ -2539,7 +2542,7 @@ export function App() {
           setSettings(prev => {
             const updated = { ...prev, ...newSet };
             if (newSet.theme) {
-              try { localStorage.setItem('notestack_permanent_theme_v1', newSet.theme); } catch {}
+              try { localStorage.setItem('notestack_permanent_theme_v2', newSet.theme); } catch {}
             }
             return updated;
           });

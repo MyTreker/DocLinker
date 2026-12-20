@@ -221,8 +221,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
                 let docTask: any = null;
                 if (pdfUrl) {
                   docTask = pdfjsLib.getDocument({ url: pdfUrl });
-                } else if (window.electronAPI?.readFileBuffer && file.fullPath) {
-                  const buf = await window.electronAPI.readFileBuffer(file.fullPath);
+                } else if (window.fileAPI?.readFileBuffer && file.fullPath) {
+                  const buf = await window.fileAPI.readFileBuffer(file.fullPath);
                   if (buf && isMounted) {
                     docTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
                   }
@@ -720,8 +720,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
   }, []);
 
   const handleOpenExternal = async () => {
-    if (file.fullPath && window.electronAPI?.openExternalFile) {
-      await window.electronAPI.openExternalFile(file.fullPath);
+    if (file.fullPath && window.fileAPI?.openExternalFile) {
+      await window.fileAPI.openExternalFile(file.fullPath);
     }
   };
 
@@ -773,8 +773,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
       if (!printUrl && file.arrayBuffer) {
         createdBlobUrl = URL.createObjectURL(new Blob([file.arrayBuffer], { type: 'application/pdf' }));
         printUrl = createdBlobUrl;
-      } else if (!printUrl && file.fullPath && window.electronAPI?.readFileBuffer) {
-        const buffer = await window.electronAPI.readFileBuffer(file.fullPath);
+      } else if (!printUrl && file.fullPath && window.fileAPI?.readFileBuffer) {
+        const buffer = await window.fileAPI.readFileBuffer(file.fullPath);
         if (buffer) {
           createdBlobUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
           printUrl = createdBlobUrl;
@@ -975,7 +975,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ file }) => {
         </div>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-          {file.fullPath && window.electronAPI?.openExternalFile && (
+          {file.fullPath && window.fileAPI?.openExternalFile && (
             <button className="tool-btn" onClick={handleOpenExternal} title="Open in system PDF app">
               <ExternalLink size={14} />
               <span>External</span>

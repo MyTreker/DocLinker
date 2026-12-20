@@ -566,7 +566,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
       ms.metadata = new MediaMetadata({
         title: displayTitle,
         artist: displayArtist,
-        album: displayAlbum || 'noDir',
+        album: displayAlbum || 'DocLinker',
         artwork: [{ src: artworkUrl, sizes: '512x512', type: 'image/png' }]
       });
     } catch {}
@@ -586,7 +586,7 @@ export const AudioViewer: React.FC<AudioViewerProps> = ({ file, allFiles = [], i
     invoke('update_smtc_metadata', {
       title: displayTitle,
       artist: displayArtist,
-      album: displayAlbum || 'noDir',
+      album: displayAlbum || 'DocLinker',
       isPlaying,
       mediaType: 'music',
     }).catch(() => {});

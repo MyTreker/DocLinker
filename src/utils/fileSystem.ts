@@ -7,6 +7,10 @@ const IDB_VAULTS_KEY = 'notestack_saved_vault_handles';
 const IDB_ACTIVE_PATH_KEY = 'notestack_active_vault_path';
 
 export function getFileType(fileName: string): { type: FileType; extension: string } {
+  // Defensive: strip a trailing ":line" suffix (VS Code style file:line links)
+  // so "Program.cs:478" is still recognized as a C# file rather than an
+  // unsupported "cs:478" extension.
+  fileName = fileName.replace(/:\d+$/, '');
   if (isSpecialCodeFileName(fileName)) {
     const lower = fileName.toLowerCase();
     const ext = lower.includes('.') ? lower.split('.').pop()! : lower;
@@ -38,6 +42,8 @@ export function getFileType(fileName: string): { type: FileType; extension: stri
     return { type: 'audio', extension: ext };
   } else if (['yt', 'ytvd', 'ytpy'].includes(ext)) {
     return { type: 'yt', extension: ext };
+  } else if (ext === 'html' || ext === 'htm') {
+    return { type: 'html', extension: ext };
   } else if (CODE_EXTENSIONS.has(ext)) {
     return { type: 'code', extension: ext };
   }
@@ -51,7 +57,19 @@ export function getFileType(fileName: string): { type: FileType; extension: stri
  */
 export function resolveRelativeFilePath(basePath: string, relativeLink: string): { cleanPath: string; hashFragment: string } {
   const [rawLink, hashFragment = ''] = relativeLink.split('#');
-  const decodedLink = decodeURIComponent(rawLink).replace(/\\/g, '/');
+  let decodedLink = decodeURIComponent(rawLink).replace(/\\/g, '/');
+
+  // Strip VS Code style "file.cs:478" line suffix so the link resolves to the
+  // actual file instead of a bogus extension "cs:478" (which rendered as
+  // "Unsupported file type (cs:478)"). Windows drive letters (C:/) are safe:
+  // we only match a trailing colon followed by digits at the very end.
+  decodedLink = decodedLink.replace(/:\d+$/, '');
+
+  // Markdown links often write an absolute Windows path as "/D:/path" (a leading
+  // slash before the drive letter). Windows rejects that form as a file path,
+  // so read_file_text returns None and the code editor renders blank.
+  // Normalize "/X:/..." -> "X:/..." while leaving real Unix paths alone.
+  decodedLink = decodedLink.replace(/^\/[a-zA-Z]:\//, (match) => match.slice(1));
 
   // If path is absolute (e.g. C:/... or /...) return cleaned target
   if (/^([a-zA-Z]:[\\/]|^\/)/.test(decodedLink) || !basePath) {
@@ -78,9 +96,9 @@ export function resolveRelativeFilePath(basePath: string, relativeLink: string):
 }
 
 export async function getSavedMainDirectoryOnLaunch(): Promise<MainDirectory | null> {
-  if (window.electronAPI?.getSavedDirectory) {
+  if (window.fileAPI?.getSavedDirectory) {
     try {
-      const res = await window.electronAPI.getSavedDirectory();
+      const res = await window.fileAPI.getSavedDirectory();
       if (res && res.current) {
         return {
           ...res.current,
@@ -128,10 +146,10 @@ export async function getSavedMainDirectoryOnLaunch(): Promise<MainDirectory | n
 }
 
 export async function openMainDirectoryFromDisk(switchPath?: string): Promise<MainDirectory | null> {
-  if (window.electronAPI?.openDirectoryDialog && !switchPath) {
-    return await window.electronAPI.openDirectoryDialog();
-  } else if (window.electronAPI?.scanDirectory && switchPath) {
-    return await window.electronAPI.scanDirectory(switchPath);
+  if (window.fileAPI?.openDirectoryDialog && !switchPath) {
+    return await window.fileAPI.openDirectoryDialog();
+  } else if (window.fileAPI?.scanDirectory && switchPath) {
+    return await window.fileAPI.scanDirectory(switchPath);
   }
 
   if (!('showDirectoryPicker' in window) && !switchPath) {
@@ -220,7 +238,7 @@ async function scanDirectoryHandle(
       let arrayBuffer: ArrayBuffer | undefined;
       let blobUrl: string | undefined;
 
-      if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'other'].includes(type)) {
+      if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'html', 'other'].includes(type)) {
         content = await file.text();
       } else if (type === 'pdf' || type === 'docx' || type === 'xlsx' || type === 'pptx' || type === 'image' || type === 'video' || type === 'audio') {
         arrayBuffer = await file.arrayBuffer();
@@ -255,12 +273,12 @@ export async function ensureFileContentLoaded(fileItem: FileItem): Promise<FileI
 
   if (fileItem.content || fileItem.arrayBuffer || fileItem.url) return fileItem;
 
-  if (window.electronAPI && fileItem.fullPath) {
-    if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'other'].includes(fileItem.type)) {
-      const text = await window.electronAPI.readFileText(fileItem.fullPath);
+  if (window.fileAPI && fileItem.fullPath) {
+    if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'html', 'other'].includes(fileItem.type)) {
+      const text = await window.fileAPI.readFileText(fileItem.fullPath);
       if (text !== null) fileItem.content = text;
     } else if (fileItem.type === 'video' || fileItem.type === 'audio' || (!('__TAURI_INTERNALS__' in window) && (fileItem.type === 'pdf' || fileItem.type === 'docx' || fileItem.type === 'xlsx' || fileItem.type === 'pptx' || fileItem.type === 'image'))) {
-      const buffer = await window.electronAPI.readFileBuffer(fileItem.fullPath);
+      const buffer = await window.fileAPI.readFileBuffer(fileItem.fullPath);
       if (buffer) {
         fileItem.arrayBuffer = buffer;
         const audioMimeMap: Record<string, string> = {
@@ -290,7 +308,7 @@ export async function ensureFileContentLoaded(fileItem: FileItem): Promise<FileI
   } else if (fileItem.handle && 'getFile' in fileItem.handle) {
     try {
       const fileData = await (fileItem.handle as any).getFile();
-      if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'other'].includes(fileItem.type)) {
+      if (['md', 'code', 'csv', 'ipynb', 'yt', 'ytvd', 'ytpy', 'html', 'other'].includes(fileItem.type)) {
         fileItem.content = await fileData.text();
       } else {
         const buffer = await fileData.arrayBuffer();
@@ -313,8 +331,8 @@ export async function saveFileToDisk(fileItem: FileItem, newContent: string, mai
     targetPath = `${cleanMain}${cleanSub}`;
   }
 
-  if (window.electronAPI?.writeFileText && targetPath) {
-    const success = await window.electronAPI.writeFileText(targetPath, newContent);
+  if (window.fileAPI?.writeFileText && targetPath) {
+    const success = await window.fileAPI.writeFileText(targetPath, newContent);
     if (success) {
       fileItem.content = newContent;
       fileItem.fullPath = targetPath;
@@ -371,12 +389,12 @@ export async function createNewMarkdownFile(
     }
   }
 
-  if (window.electronAPI?.createNewFile) {
+  if (window.fileAPI?.createNewFile) {
     const cleanVaultPath = parentDirectory.path.replace(/\\/g, '/');
     const parentPath = effectiveFolderPath 
       ? `${cleanVaultPath}/${effectiveFolderPath}`
       : cleanVaultPath;
-    const created = await window.electronAPI.createNewFile(parentPath, cleanName, initialContent);
+    const created = await window.fileAPI.createNewFile(parentPath, cleanName, initialContent);
     if (created) return created;
   }
 
@@ -436,11 +454,11 @@ export async function createNewFolder(
   const cleanFolderPath = parentFolderPath ? parentFolderPath.replace(/^\//, '') : '';
   const relPath = cleanFolderPath ? `${cleanFolderPath}/${cleanName}` : cleanName;
 
-  if (window.electronAPI?.createNewFolder) {
+  if (window.fileAPI?.createNewFolder) {
     const parentPath = cleanFolderPath 
       ? `${parentDirectory.path}/${cleanFolderPath}`
       : parentDirectory.path;
-    const created = await window.electronAPI.createNewFolder(parentPath, cleanName);
+    const created = await window.fileAPI.createNewFolder(parentPath, cleanName);
     if (created) return created;
   }
 
@@ -482,8 +500,8 @@ export async function createNewFolder(
 
 export async function deleteItemFromDisk(item: FileItem): Promise<boolean> {
   try {
-    if (item.fullPath && window.electronAPI?.deleteItem) {
-      return await window.electronAPI.deleteItem(item.fullPath);
+    if (item.fullPath && window.fileAPI?.deleteItem) {
+      return await window.fileAPI.deleteItem(item.fullPath);
     }
     if (item.handle?.remove) {
       await item.handle.remove({ recursive: true });
@@ -498,8 +516,8 @@ export async function deleteItemFromDisk(item: FileItem): Promise<boolean> {
 
 export async function renameItemOnDisk(item: FileItem, newName: string): Promise<{ success: boolean; newPath?: string; newName?: string }> {
   try {
-    if (item.fullPath && window.electronAPI?.renameItem) {
-      return await window.electronAPI.renameItem(item.fullPath, newName);
+    if (item.fullPath && window.fileAPI?.renameItem) {
+      return await window.fileAPI.renameItem(item.fullPath, newName);
     }
     return { success: true, newName };
   } catch (err) {
@@ -509,9 +527,9 @@ export async function renameItemOnDisk(item: FileItem, newName: string): Promise
 }
 
 export async function removeVaultFromSavedList(vaultPath: string): Promise<{ allVaults: MainDirectorySummary[]; activePath: string | null }> {
-  if (window.electronAPI?.removeSavedVault) {
+  if (window.fileAPI?.removeSavedVault) {
     try {
-      const res = await window.electronAPI.removeSavedVault(vaultPath);
+      const res = await window.fileAPI.removeSavedVault(vaultPath);
       if (res && res.updatedVaults) {
         return { allVaults: res.updatedVaults, activePath: res.activePath };
       } else if (Array.isArray(res)) {

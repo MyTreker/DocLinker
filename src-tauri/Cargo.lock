@@ -682,7 +682,7 @@ dependencies = [
 [[package]]
 name = "craft"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "craft-behavior",
  "craft-font-catalog",
@@ -695,9 +695,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "craft-media 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-behavior"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "accesskit",
  "bitflags 2.13.2",
@@ -801,7 +810,7 @@ dependencies = [
 [[package]]
 name = "craft-host"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "bitflags 2.13.2",
  "craft-i18n",
@@ -817,7 +826,7 @@ version = "0.1.0"
 [[package]]
 name = "craft-i18n"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "brotli 9.1.5",
  "brotli-decompressor 6.4.2",
@@ -880,7 +889,7 @@ dependencies = [
 [[package]]
 name = "craft-keymap"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "craft-host",
  "craft-i18n",
@@ -915,6 +924,11 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "craft-media"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 
 [[package]]
 name = "craft-metadata"
@@ -994,7 +1008,7 @@ version = "0.1.0"
 [[package]]
 name = "craft-text"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "hypher",
  "miniz_oxide 0.8.9",
@@ -1009,7 +1023,7 @@ dependencies = [
 [[package]]
 name = "craft-theme"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "bitflags 2.13.2",
  "craft-tracked",
@@ -1033,12 +1047,12 @@ dependencies = [
 [[package]]
 name = "craft-tracked"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 
 [[package]]
 name = "craft-ui-macros"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=82ae5969349f2f70175011e01983eea32e4ae905#82ae5969349f2f70175011e01983eea32e4ae905"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -1328,6 +1342,7 @@ dependencies = [
 name = "deckcraft-pptx"
 version = "0.20.0"
 dependencies = [
+ "craft-audio",
  "craft-cfb",
  "craft-drawingml",
  "craft-opc",
@@ -1368,6 +1383,7 @@ dependencies = [
  "deckcraft-fonts",
  "deckcraft-geom",
  "deckcraft-model",
+ "image",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
@@ -1499,6 +1515,49 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "doclinker"
+version = "1.2.10"
+dependencies = [
+ "base64 0.22.1",
+ "calamine",
+ "craft-csv",
+ "craft-docx",
+ "craft-drawingml",
+ "craft-flow",
+ "craft-image-codecs",
+ "craft-markdown",
+ "craft-media 0.1.0",
+ "craft-pptx",
+ "craft-wordmodel",
+ "craft-xlsx",
+ "deckcraft-model",
+ "deckcraft-ppt",
+ "deckcraft-pptx",
+ "deckcraft-render",
+ "drag",
+ "hayro",
+ "hayro-interpret",
+ "hayro-syntax",
+ "kurbo",
+ "notify",
+ "open",
+ "png 0.17.16",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "windows 0.62.2",
+ "wordcraft-doc",
+ "wordcraft-docx",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
+ "wordcraft-render",
 ]
 
 [[package]]
@@ -2522,6 +2581,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "094497de5e699d605388519b2b6f00ee17bd079043eb6de017d17e62ebcb701b"
 
 [[package]]
 name = "httparse"
@@ -3586,49 +3651,6 @@ dependencies = [
  "cfg-if",
  "cfg_aliases 0.2.2",
  "libc",
-]
-
-[[package]]
-name = "nodir"
-version = "1.1.0"
-dependencies = [
- "base64 0.22.1",
- "calamine",
- "craft-csv",
- "craft-docx",
- "craft-drawingml",
- "craft-flow",
- "craft-image-codecs",
- "craft-markdown",
- "craft-media",
- "craft-pptx",
- "craft-wordmodel",
- "craft-xlsx",
- "deckcraft-model",
- "deckcraft-ppt",
- "deckcraft-pptx",
- "deckcraft-render",
- "drag",
- "hayro",
- "hayro-interpret",
- "hayro-syntax",
- "kurbo",
- "notify",
- "open",
- "png 0.17.16",
- "portable-pty",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "windows 0.62.2",
- "wordcraft-doc",
- "wordcraft-docx",
- "wordcraft-fonts",
- "wordcraft-geom",
- "wordcraft-layout",
- "wordcraft-render",
 ]
 
 [[package]]
@@ -5340,6 +5362,7 @@ dependencies = [
  "gtk",
  "heck 0.5.0",
  "http",
+ "http-range",
  "jni",
  "libc",
  "log",
@@ -7270,18 +7293,6 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "craft-font-store"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "craft-mime"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "craft-ppt-binary"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "hayro-cmap"
 version = "0.1.0"
 
@@ -7292,3 +7303,15 @@ version = "0.1.0"
 [[patch.unused]]
 name = "linesweeper"
 version = "0.5.0"
+
+[[patch.unused]]
+name = "craft-font-store"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "craft-mime"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "craft-ppt-binary"
+version = "0.1.0"

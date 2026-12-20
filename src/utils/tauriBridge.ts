@@ -30,10 +30,10 @@ function createEventSubscriber<T>(eventName: string) {
 export function initTauriBridge(): void {
   if (typeof window === 'undefined') return;
   if (!('__TAURI_INTERNALS__' in window)) return;
-  if (window.electronAPI) return;
+  if (window.fileAPI) return;
 
-  window.electronAPI = {
-    isElectron: true,
+  window.fileAPI = {
+    isDesktop: true,
     openDirectoryDialog: () => invoke('open_directory_dialog'),
     scanDirectory: (dirPath: string) => invoke('scan_directory', { dirPath }),
     readFileText: (filePath: string) => invoke<string | null>('read_file_text', { filePath }),
@@ -70,6 +70,7 @@ export function initTauriBridge(): void {
     createNewFolder: (parentPath: string, folderName: string) =>
       invoke('create_new_folder', { parentPath, folderName }),
     openExternalFile: (filePath: string) => invoke<string>('open_external_file', { filePath }),
+    getPreviewPort: () => invoke<number>('get_preview_port'),
     deleteItem: (itemPath: string) => invoke<boolean>('delete_item', { itemPath }),
     renameItem: (oldPath: string, newName: string) =>
       invoke('rename_item', { oldPath, newName }),

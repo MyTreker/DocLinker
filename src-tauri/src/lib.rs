@@ -3,6 +3,7 @@ use notify::{Config as NotifyConfig, Event, RecommendedWatcher, RecursiveMode, W
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -1278,6 +1279,11 @@ fn get_server_status() -> ServerStatus {
         active: false,
         port: None,
     }
+}
+
+#[tauri::command]
+fn path_is_dir(path: String) -> bool {
+    std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false)
 }
 
 #[tauri::command]
@@ -2698,6 +2704,186 @@ fn clear_smtc_metadata() {
     smtc::clear_smtc();
 }
 
+// ===== Local preview HTTP server (loopback only) =====
+// WebView2 on Windows refuses subresource requests (css/js) made by an
+// iframe whose document was loaded through a custom protocol (asset://).
+// See tauri-apps/tauri#11505. Serving vault files over a real loopback
+// HTTP server makes relative-URL resolution behave exactly like a browser.
+
+static PREVIEW_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn preview_mime(path: &str) -> &'static str {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "eot" => "application/vnd.ms-fontobject",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
+        "txt" | "md" | "log" => "text/plain; charset=utf-8",
+        "xml" => "application/xml",
+        "pdf" => "application/pdf",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn preview_respond(stream: &mut std::net::TcpStream, status: &str, mime: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        status,
+        mime,
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+fn handle_preview_conn(mut stream: std::net::TcpStream) {
+    let mut buf = [0u8; 8192];
+    let n = match std::io::Read::read(&mut stream, &mut buf) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    if n == 0 {
+        return;
+    }
+    let req = String::from_utf8_lossy(&buf[..n]);
+    let first = req.lines().next().unwrap_or("");
+    let target = first.split_whitespace().nth(1).unwrap_or("");
+    let raw_path = target.split(['?', '#']).next().unwrap_or("");
+    let decoded = percent_decode(raw_path);
+    let decoded = decoded.trim_start_matches('/').replace('\\', "/");
+    if decoded.is_empty() {
+        preview_respond(&mut stream, "404 Not Found", "text/plain", b"not found");
+        return;
+    }
+    let path = PathBuf::from(&decoded);
+    match fs::metadata(&path) {
+        Ok(meta) if meta.is_dir() => {
+            // Minimal directory listing with relative links (browser-like).
+            let mut rows = String::new();
+            if let Ok(entries) = fs::read_dir(&path) {
+                let mut names: Vec<String> = entries
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect();
+                names.sort();
+                for name in names {
+                    let href = name
+                        .bytes()
+                        .map(|b| {
+                            let c = b as char;
+                            if c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~') {
+                                c.to_string()
+                            } else {
+                                format!("%{:02X}", b)
+                            }
+                        })
+                        .collect::<String>();
+                    let slash = if name.ends_with('/') { "" } else { "/" };
+                    rows.push_str(&format!(
+                        "<li><a href=\"{}{}\">{}</a></li>",
+                        href,
+                        if name.contains('.') { "" } else { slash },
+                        name
+                    ));
+                }
+            }
+            let body = format!(
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Index</title></head><body><ul>{}</ul></body></html>",
+                rows
+            );
+            preview_respond(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                body.as_bytes(),
+            );
+        }
+        Ok(_) => match fs::read(&path) {
+            Ok(data) => {
+                let mime = preview_mime(&decoded);
+                preview_respond(&mut stream, "200 OK", mime, &data);
+            }
+            Err(_) => preview_respond(&mut stream, "500 Internal Server Error", "text/plain", b"read error"),
+        },
+        Err(_) => preview_respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
+    }
+}
+
+fn start_preview_server() {
+    std::thread::spawn(|| {
+        match std::net::TcpListener::bind("127.0.0.1:0") {
+            Ok(listener) => {
+                if let Ok(addr) = listener.local_addr() {
+                    PREVIEW_PORT.store(addr.port(), Ordering::SeqCst);
+                    for stream in listener.incoming() {
+                        if let Ok(s) = stream {
+                            std::thread::spawn(move || handle_preview_conn(s));
+                        }
+                    }
+                }
+            }
+            Err(_) => {}
+        }
+    });
+}
+
+#[tauri::command]
+fn get_preview_port() -> u16 {
+    // The server thread starts during app setup; wait briefly for the bind.
+    let mut waited = 0u32;
+    while waited < 2000 {
+        let p = PREVIEW_PORT.load(Ordering::SeqCst);
+        if p != 0 {
+            return p;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        waited += 50;
+    }
+    PREVIEW_PORT.load(Ordering::SeqCst)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
@@ -2707,6 +2893,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             smtc::init_smtc(app.handle());
+            start_preview_server();
             Ok(())
         })
         .manage(AppState::default())
@@ -2736,6 +2923,8 @@ pub fn run() {
             move_exact_path,
             trash_item_undoable,
             get_server_status,
+            path_is_dir,
+            get_preview_port,
             save_vault_list,
             remove_saved_vault,
             run_ide_command,

@@ -151,8 +151,8 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
   };
 
   const handleOpenExternal = async () => {
-    if (file.fullPath && window.electronAPI?.openExternalFile) {
-      await window.electronAPI.openExternalFile(file.fullPath);
+    if (file.fullPath && window.fileAPI?.openExternalFile) {
+      await window.fileAPI.openExternalFile(file.fullPath);
     }
   };
 
@@ -171,7 +171,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
         <AlertCircle size={32} color="#f59e0b" />
         <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>Unable to open {file.name}</div>
         <div style={{ fontSize: 13, maxWidth: 460, textAlign: 'center' }}>{error}</div>
-        {file.fullPath && window.electronAPI?.openExternalFile && (
+        {file.fullPath && window.fileAPI?.openExternalFile && (
           <button className="tool-btn" onClick={handleOpenExternal}>
             <ExternalLink size={14} />
             <span>Open in Excel</span>
@@ -254,7 +254,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({ file }) => {
             <span>Export CSV</span>
           </button>
 
-          {file.fullPath && window.electronAPI?.openExternalFile && (
+          {file.fullPath && window.fileAPI?.openExternalFile && (
             <button className="tool-btn" onClick={handleOpenExternal} title="Open in External App">
               <ExternalLink size={13} />
             </button>

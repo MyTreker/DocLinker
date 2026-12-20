@@ -39,7 +39,7 @@ export async function undoFileOp(): Promise<boolean> {
   const op = undoStack.pop();
   if (!op) return false;
 
-  const api = window.electronAPI;
+  const api = window.fileAPI;
   if (!api) return false;
 
   let anyChanged = false;
@@ -110,7 +110,7 @@ export async function redoFileOp(): Promise<boolean> {
   const op = redoStack.pop();
   if (!op) return false;
 
-  const api = window.electronAPI;
+  const api = window.fileAPI;
   if (!api) return false;
 
   let anyChanged = false;

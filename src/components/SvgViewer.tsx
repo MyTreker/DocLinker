@@ -51,8 +51,8 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ file }) => {
         }
 
         const filePath = file.fullPath || file.path;
-        if (filePath && window.electronAPI?.readFileText) {
-          const rawText = await window.electronAPI.readFileText(filePath);
+        if (filePath && window.fileAPI?.readFileText) {
+          const rawText = await window.fileAPI.readFileText(filePath);
           if (isMounted) {
             setSvgText(rawText || '');
             setLoading(false);

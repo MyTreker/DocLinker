@@ -240,8 +240,8 @@ export const CsvViewer: React.FC<CsvViewerProps> = ({ file, onContentChange }) =
   };
 
   const handleOpenExternal = async () => {
-    if (file.fullPath && window.electronAPI?.openExternalFile) {
-      await window.electronAPI.openExternalFile(file.fullPath);
+    if (file.fullPath && window.fileAPI?.openExternalFile) {
+      await window.fileAPI.openExternalFile(file.fullPath);
     }
   };
 
@@ -405,7 +405,7 @@ export const CsvViewer: React.FC<CsvViewerProps> = ({ file, onContentChange }) =
             <span>Export</span>
           </button>
 
-          {file.fullPath && window.electronAPI?.openExternalFile && (
+          {file.fullPath && window.fileAPI?.openExternalFile && (
             <button className="tool-btn" onClick={handleOpenExternal} title="Open in External App">
               <ExternalLink size={12} />
             </button>

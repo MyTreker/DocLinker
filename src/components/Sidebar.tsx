@@ -110,6 +110,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const [isMultiSelectMode, setIsMultiSelectMode] = useState<boolean>(false);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
   const treeViewportRef = useRef<HTMLDivElement>(null);
+  const vaultListRef = useRef<HTMLDivElement>(null);
+  const [isVaultListDropTarget, setIsVaultListDropTarget] = useState<boolean>(false);
   const [marqueeRect, setMarqueeRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const justFinishedMarqueeRef = useRef<boolean>(false);
 
@@ -277,12 +279,24 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     if (!targetFolderPath) return;
     if (isTauriRuntime()) {
       invoke<string>('open_external_file', { filePath: targetFolderPath }).catch(() => {});
-    } else if (window.electronAPI?.openExternalFile) {
-      window.electronAPI.openExternalFile(targetFolderPath);
+    } else if (window.fileAPI?.openExternalFile) {
+      window.fileAPI.openExternalFile(targetFolderPath);
     }
   }, []);
 
   // Native OS Inbound Drag & Drop (from Windows Explorer / Desktop / anywhere -> auto-open hovered folder + copy)
+  // Returns the first dropped path that is a directory (via Rust fs check)
+  const firstDroppedDirectory = useCallback(async (paths: string[]): Promise<string | null> => {
+    for (const p of paths) {
+      if (!p) continue;
+      try {
+        const isDir = await invoke<boolean>('path_is_dir', { path: p });
+        if (isDir) return p;
+      } catch {}
+    }
+    return null;
+  }, []);
+
   useEffect(() => {
     if (!isTauriRuntime() || !mainDir.path) return;
     let unlisten: (() => void) | null = null;
@@ -293,6 +307,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       const cssX = pos.x / dpr;
       const cssY = pos.y / dpr;
       const el = document.elementFromPoint(cssX, cssY) as HTMLElement | null;
+
+      // Highest priority: the vault folder list zone (drop here = add folder as vault)
+      const vaultRect = vaultListRef.current?.getBoundingClientRect();
+      if (vaultRect && cssX >= vaultRect.left && cssX <= vaultRect.right && cssY >= vaultRect.top && cssY <= vaultRect.bottom) {
+        return {
+          folderId: null,
+          targetDir: mainDir.path,
+          inSidebar: true,
+          zone: 'vault-list' as const
+        };
+      }
 
       const folderEl = el?.closest('[data-folder-fullpath]') as HTMLElement | null;
       if (folderEl) {
@@ -331,6 +356,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       lastHoverFolderIdRef.current = null;
       setDropTargetFolderId(null);
       setIsRootDropTarget(false);
+      setIsVaultListDropTarget(false);
     };
 
     getCurrentWebviewWindow()
@@ -341,7 +367,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         if (payload.type === 'enter' || payload.type === 'over') {
           const hit = getDropTargetFromPosition(payload.position);
           const nextFolderId = hit?.folderId || null;
-          setIsRootDropTarget(Boolean(hit?.inSidebar && !nextFolderId));
+          setIsRootDropTarget(Boolean(hit?.inSidebar && !nextFolderId && hit?.zone !== 'vault-list'));
+          setIsVaultListDropTarget(hit?.zone === 'vault-list');
 
           if (nextFolderId !== lastHoverFolderIdRef.current) {
             if (dragHoverTimerRef.current) {
@@ -369,6 +396,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         } else if (payload.type === 'drop') {
           const hit = getDropTargetFromPosition(payload.position);
           clearHoverState();
+
+          // Drop on the vault list zone = add the first dropped folder as a vault
+          if (hit?.zone === 'vault-list') {
+            restoreAutoOpenedFolders(null);
+            const firstDir = await firstDroppedDirectory(payload.paths || []);
+            if (firstDir) {
+              onSelectMainDirectory(firstDir);
+            }
+            return;
+          }
 
           if (!hit?.inSidebar || !payload.paths || payload.paths.length === 0) {
             restoreAutoOpenedFolders(null);
@@ -438,7 +475,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       if (unlisten) unlisten();
       clearHoverState();
     };
-  }, [mainDir.path, onRefreshVault]);
+  }, [mainDir.path, onRefreshVault, onSelectMainDirectory]);
 
   // Modals & Clipboard state
   const [itemsToDelete, setItemsToDelete] = useState<FileItem[]>([]);
@@ -586,6 +623,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     onClose: closeVaultDeleteModal,
   });
 
+  // Vault list shown in the Open Directory zone (fallback: active vault only)
+  const sidebarVaultList = useMemo<{ name: string; path: string }[]>(() => {
+    if (mainDir.allVaults && mainDir.allVaults.length > 0) {
+      return mainDir.allVaults.map(v => ({ name: v.name, path: v.path }));
+    }
+    return mainDir.name ? [{ name: mainDir.name, path: mainDir.path }] : [];
+  }, [mainDir.allVaults, mainDir.name, mainDir.path]);
+
   const promptRemoveVault = (vault: { name: string; path: string }, e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -632,8 +677,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       setFocusedItem(item);
     }
 
-    if (window.electronAPI?.getClipboardFiles) {
-      window.electronAPI.getClipboardFiles()
+    if (window.fileAPI?.getClipboardFiles) {
+      window.fileAPI.getClipboardFiles()
         .then((res) => {
           if (res && res.paths.length > 0) {
             setSystemClipboardFiles(res);
@@ -670,8 +715,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     const paths = items.map(resolveItemFullPath).filter(Boolean);
     if (paths.length > 0) {
       setSystemClipboardFiles({ paths, mode });
-      if (window.electronAPI?.setClipboardFiles) {
-        await window.electronAPI.setClipboardFiles(paths, mode).catch(() => false);
+      if (window.fileAPI?.setClipboardFiles) {
+        await window.fileAPI.setClipboardFiles(paths, mode).catch(() => false);
       }
     }
   }, [resolveItemFullPath]);
@@ -688,17 +733,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       for (const srcPath of overrideFiles.paths) {
         if (!srcPath) continue;
         if (overrideFiles.mode === 'cut') {
-          if (window.electronAPI?.moveItemWithPath) {
-            const destPath = await window.electronAPI.moveItemWithPath(srcPath, targetDir);
+          if (window.fileAPI?.moveItemWithPath) {
+            const destPath = await window.fileAPI.moveItemWithPath(srcPath, targetDir);
             if (destPath) recordedMoves.push({ sourcePath: srcPath, destPath });
-          } else if (window.electronAPI?.moveItem) {
-            await window.electronAPI.moveItem(srcPath, targetDir);
+          } else if (window.fileAPI?.moveItem) {
+            await window.fileAPI.moveItem(srcPath, targetDir);
           }
-        } else if (window.electronAPI?.copyItemWithPath) {
-          const destPath = await window.electronAPI.copyItemWithPath(srcPath, targetDir);
+        } else if (window.fileAPI?.copyItemWithPath) {
+          const destPath = await window.fileAPI.copyItemWithPath(srcPath, targetDir);
           if (destPath) recordedCopies.push({ sourcePath: srcPath, destPath });
-        } else if (window.electronAPI?.copyItem) {
-          await window.electronAPI.copyItem(srcPath, targetDir);
+        } else if (window.fileAPI?.copyItem) {
+          await window.fileAPI.copyItem(srcPath, targetDir);
         }
       }
       if (recordedMoves.length > 0) {
@@ -710,7 +755,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       if (overrideFiles.mode === 'cut') {
         setClipboardItem(null);
         setSystemClipboardFiles(null);
-        await window.electronAPI?.clearClipboardFiles?.().catch(() => false);
+        await window.fileAPI?.clearClipboardFiles?.().catch(() => false);
       }
       onSelectMainDirectory(mainDir.path);
       return;
@@ -723,20 +768,20 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       const srcPath = resolveItemFullPath(clipItem);
       if (!srcPath) continue;
       if (clipboardItem.mode === 'cut') {
-        if (window.electronAPI?.moveItemWithPath) {
-          const destPath = await window.electronAPI.moveItemWithPath(srcPath, targetDir);
+        if (window.fileAPI?.moveItemWithPath) {
+          const destPath = await window.fileAPI.moveItemWithPath(srcPath, targetDir);
           if (destPath) recordedMoves.push({ sourcePath: srcPath, destPath });
-        } else if (window.electronAPI?.moveItem) {
-          await window.electronAPI.moveItem(srcPath, targetDir);
+        } else if (window.fileAPI?.moveItem) {
+          await window.fileAPI.moveItem(srcPath, targetDir);
         } else if (onMoveItem) {
           await onMoveItem(clipItem, targetDir);
         }
       } else {
-        if (window.electronAPI?.copyItemWithPath) {
-          const destPath = await window.electronAPI.copyItemWithPath(srcPath, targetDir);
+        if (window.fileAPI?.copyItemWithPath) {
+          const destPath = await window.fileAPI.copyItemWithPath(srcPath, targetDir);
           if (destPath) recordedCopies.push({ sourcePath: srcPath, destPath });
-        } else if (window.electronAPI?.copyItem) {
-          await window.electronAPI.copyItem(srcPath, targetDir);
+        } else if (window.fileAPI?.copyItem) {
+          await window.fileAPI.copyItem(srcPath, targetDir);
         } else if (onCopyItem) {
           await onCopyItem(clipItem, targetDir);
         }
@@ -751,16 +796,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     if (clipboardItem.mode === 'cut') {
       setClipboardItem(null);
       setSystemClipboardFiles(null);
-      await window.electronAPI?.clearClipboardFiles?.().catch(() => false);
+      await window.fileAPI?.clearClipboardFiles?.().catch(() => false);
     }
     onSelectMainDirectory(mainDir.path);
   }, [clipboardItem, mainDir.path, onCopyItem, onMoveItem, onSelectMainDirectory, resolveItemFullPath]);
 
   const handlePasteShortcut = useCallback(async (targetDir: string) => {
     if (!targetDir) return;
-    if (window.electronAPI?.getClipboardFiles) {
+    if (window.fileAPI?.getClipboardFiles) {
       try {
-        const sysClip = await window.electronAPI.getClipboardFiles();
+        const sysClip = await window.fileAPI.getClipboardFiles();
         if (sysClip && sysClip.paths.length > 0) {
           await pasteClipboardToDir(targetDir, sysClip);
           return;
@@ -1299,11 +1344,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         </div>
 
         <div className="gemini-rail-bottom">
-          <div className="gemini-rail-logo" title={mainDir.name || 'noDir'}>
+          <div className="gemini-rail-logo" title={mainDir.name || 'DocLinker'}>
             <img
               src="/nodirlogo.png"
               onError={(e) => { (e.currentTarget as HTMLImageElement).src = './nodirlogo.png'; }}
-              alt="noDir"
+              alt="DocLinker"
               style={{ width: 24, height: 24, objectFit: 'contain' }}
             />
           </div>
@@ -1353,7 +1398,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <img
                 src="/nodirlogo.png"
                 onError={(e) => { (e.currentTarget as HTMLImageElement).src = './nodirlogo.png'; }}
-                alt="noDir Logo"
+                alt="DocLinker Logo"
                 style={{ width: 20, height: 20, objectFit: 'contain', flexShrink: 0 }}
               />
               <span className="obsidian-vault-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1605,6 +1650,48 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         >
           <FolderPlus size={12} strokeWidth={1.9} />
         </button>
+      </div>
+
+      {/* 6b. Vault folder list — shows multiple folders, click to enter its files, drop a folder here to add it */}
+      <div
+        ref={vaultListRef}
+        className={`sidebar-vault-list ${isVaultListDropTarget ? 'drop-target-vault-list' : ''}`}
+        onContextMenu={(e) => handleContextMenu(e, null)}
+      >
+        {sidebarVaultList.map(vault => {
+          const isVaultActive = vault.path === mainDir.path;
+          return (
+            <div
+              key={vault.path}
+              className={`sidebar-vault-row ${isVaultActive ? 'active' : ''}`}
+              onClick={() => onSelectMainDirectory(vault.path)}
+              title={vault.path}
+            >
+              {isVaultActive ? (
+                <FolderOpen size={13} className="sidebar-vault-icon" />
+              ) : (
+                <Folder size={13} className="sidebar-vault-icon" />
+              )}
+              <span className="sidebar-vault-name">{vault.name}</span>
+              <button
+                type="button"
+                className="sidebar-vault-remove"
+                onClick={(e) => promptRemoveVault(vault, e)}
+                title={`Remove ${vault.name}`}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          );
+        })}
+        <div
+          className="sidebar-vault-add"
+          onClick={() => onSelectMainDirectory()}
+          title="Add folder as vault"
+        >
+          <FolderPlus size={13} />
+          <span>Add Folder...</span>
+        </div>
       </div>
 
       {/* 7. Hierarchical Folder Tree Stream */}
@@ -2224,12 +2311,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </div>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 850, color: 'var(--text-main)' }}>Remove Vault</h3>
-                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Confirm vault removal from noDir</span>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Confirm vault removal from DocLinker</span>
               </div>
             </div>
 
             <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.5, marginBottom: 16 }}>
-              To unregister and remove this vault from noDir, please type <strong style={{ color: '#ef4444' }}>{vaultToDelete.name}</strong> below:
+              To unregister and remove this vault from DocLinker, please type <strong style={{ color: '#ef4444' }}>{vaultToDelete.name}</strong> below:
             </p>
 
             <input

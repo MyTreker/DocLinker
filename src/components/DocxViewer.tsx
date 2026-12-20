@@ -251,8 +251,8 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
         }
 
         let buffer: ArrayBuffer | null = currentFile.arrayBuffer || null;
-        if (!buffer && currentFile.fullPath && window.electronAPI?.readFileBuffer) {
-          buffer = await window.electronAPI.readFileBuffer(currentFile.fullPath);
+        if (!buffer && currentFile.fullPath && window.fileAPI?.readFileBuffer) {
+          buffer = await window.fileAPI.readFileBuffer(currentFile.fullPath);
         }
         if (!buffer) {
           if (isMounted) {
@@ -416,8 +416,8 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
   };
 
   const handleOpenExternal = async () => {
-    if (file.fullPath && window.electronAPI?.openExternalFile) {
-      await window.electronAPI.openExternalFile(file.fullPath);
+    if (file.fullPath && window.fileAPI?.openExternalFile) {
+      await window.fileAPI.openExternalFile(file.fullPath);
     }
   };
 
@@ -538,7 +538,7 @@ export const DocxViewer: React.FC<DocxViewerProps> = ({ file }) => {
             <Printer size={14} />
           </button>
 
-          {file.fullPath && window.electronAPI?.openExternalFile && (
+          {file.fullPath && window.fileAPI?.openExternalFile && (
             <button className="tool-btn" onClick={handleOpenExternal} title="Open in System Word App" style={{ color: '#60a5fa' }}>
               <ExternalLink size={14} />
               <span>Open App</span>

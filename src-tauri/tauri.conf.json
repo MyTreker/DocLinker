@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "noDir",
-  "version": "1.2.0",
-  "identifier": "com.nodir.app",
+  "productName": "DocLinker",
+  "version": "1.2.10",
+  "identifier": "com.doclinker.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "noDir",
+        "title": "DocLinker",
         "width": 1366,
         "height": 868,
         "minWidth": 1000,
@@ -24,7 +24,11 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
     }
   },
   "bundle": {
@@ -70,11 +74,17 @@
       {
         "ext": ["yt", "ytvd", "ytpy"],
         "name": "YouTube Note",
-        "description": "noDir YouTube Note",
+        "description": "DocLinker YouTube Note",
         "role": "Editor"
       },
       {
-        "ext": ["py", "js", "ts", "tsx", "jsx", "json", "html", "css", "rs", "java", "cpp", "c", "sql", "xml", "yaml", "yml", "toml", "sh"],
+        "ext": ["html", "htm"],
+        "name": "HTML Document",
+        "description": "HTML Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["css", "py", "js", "ts", "tsx", "jsx", "json", "rs", "java", "cpp", "c", "sql", "xml", "yaml", "yml", "toml", "sh"],
         "name": "Source Code File",
         "description": "Source Code File",
         "role": "Editor"

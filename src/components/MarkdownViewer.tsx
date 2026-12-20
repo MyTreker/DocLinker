@@ -365,8 +365,8 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         // 2. Force HTTP/HTTPS/mailto links to open in the user's default external browser
         if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
           e.preventDefault();
-          if (window.electronAPI?.openExternalUrl) {
-            window.electronAPI.openExternalUrl(href);
+          if (window.fileAPI?.openExternalUrl) {
+            window.fileAPI.openExternalUrl(href);
           } else {
             window.open(href, '_blank', 'noopener,noreferrer');
           }

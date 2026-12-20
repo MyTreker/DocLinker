@@ -61,7 +61,7 @@ export type SummaryChartType = 'fileTypes' | 'hubNotes' | 'folders' | 'storage';
 export interface GraphNode {
   id: string;
   name: string;
-  type: 'folder' | 'cluster' | 'md' | 'yt' | 'code' | 'pdf' | 'image' | 'video' | 'pptx' | 'docx' | 'csv' | 'ipynb' | 'other';
+  type: 'folder' | 'cluster' | 'md' | 'yt' | 'code' | 'pdf' | 'image' | 'video' | 'pptx' | 'docx' | 'csv' | 'ipynb' | 'html' | 'other';
   extension: string;
   path: string;
   size: number;
@@ -562,12 +562,34 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
     const omittedFilesByParent = new Map<string, number>();
     const includedFilesPerParent = new Map<string, number>();
 
+    // Auxiliary assets that are implementation details, not content worth graphing.
+    // (style.css and friends clutter the graph without adding navigational value.)
+    const GRAPH_HIDDEN_EXTS = new Set([
+      'css', 'scss', 'less', 'sass', 'styl', 'map',
+      'lock', 'log', 'tmp', 'bak', 'min',
+    ]);
+    const GRAPH_HIDDEN_NAMES = new Set([
+      'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml',
+      'cargo.lock', 'composer.lock', 'gemfile.lock',
+      'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json',
+    ]);
+    const isGraphHiddenFile = (item: FileItem): boolean => {
+      if (item.type === 'folder') return false;
+      const name = (item.name || '').toLowerCase();
+      if (GRAPH_HIDDEN_NAMES.has(name)) return true;
+      const ext = (item.extension || name.split('.').pop() || '').toLowerCase();
+      return GRAPH_HIDDEN_EXTS.has(ext);
+    };
+
     const traverse = (items: FileItem[], parentFolderId?: string): { folders: number; files: number } => {
       let folders = 0;
       let files = 0;
       if (!items || !Array.isArray(items)) return { folders, files };
       for (const item of items) {
         if (hideDotFolders && item.type === 'folder' && item.name.startsWith('.')) {
+          continue;
+        }
+        if (isGraphHiddenFile(item)) {
           continue;
         }
         const pId = parentFolderId || 'root-nucleus';
@@ -2876,7 +2898,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = React.memo(({
                     </span>
                   </div>
                   <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
-                    {mainDir.name || 'noDir Workspace'}
+                    {mainDir.name || 'DocLinker Workspace'}
                   </h2>
                 </div>
 

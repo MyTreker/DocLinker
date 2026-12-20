@@ -1,4 +1,4 @@
-export type FileType = 'folder' | 'md' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'image' | 'video' | 'audio' | 'code' | 'csv' | 'yt' | 'ipynb' | 'other';
+export type FileType = 'folder' | 'md' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'image' | 'video' | 'audio' | 'code' | 'csv' | 'yt' | 'ipynb' | 'html' | 'other';
 
 export interface JupyterCellOutput {
   output_type: 'stream' | 'display_data' | 'execute_result' | 'error';
@@ -152,8 +152,8 @@ export interface PdfBookmark {
 
 declare global {
   interface Window {
-    electronAPI?: {
-      isElectron?: boolean;
+    fileAPI?: {
+      isDesktop?: boolean;
       openDirectoryDialog: () => Promise<any>;
       scanDirectory: (path: string) => Promise<any>;
       getSavedDirectory: () => Promise<any>;
@@ -166,6 +166,7 @@ declare global {
       createNewFile: (parentPath: string, fileName: string, content: string) => Promise<any>;
       createNewFolder: (parentPath: string, folderName: string) => Promise<any>;
       openExternalFile: (filePath: string) => Promise<string>;
+      getPreviewPort?: () => Promise<number>;
       openExternalUrl: (url: string) => Promise<boolean>;
       deleteItem: (itemPath: string) => Promise<boolean>;
       renameItem: (oldPath: string, newName: string) => Promise<{ success: boolean; newPath?: string; newName?: string; error?: string }>;

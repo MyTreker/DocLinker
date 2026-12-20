@@ -1,19 +1,19 @@
 [package]
-name = "nodir"
-version = "1.2.0"
+name = "doclinker"
+version = "1.2.10"
 description = "College Academic Note and Reference Manager"
-authors = ["noDir"]
+authors = ["DocLinker"]
 edition = "2021"
 
 [lib]
-name = "nodir_lib"
+name = "doclinker_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

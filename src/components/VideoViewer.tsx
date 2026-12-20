@@ -167,8 +167,8 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file, allFiles = [], i
     try {
       ms.metadata = new MediaMetadata({
         title: cleanTitle,
-        artist: 'noDir',
-        album: 'noDir Video',
+        artist: 'DocLinker',
+        album: 'DocLinker Video',
         artwork: [{ src: `${window.location.origin}/nodirlogo.png`, sizes: '512x512', type: 'image/png' }],
       });
     } catch {}
@@ -188,8 +188,8 @@ export const VideoViewer: React.FC<VideoViewerProps> = ({ file, allFiles = [], i
     const cleanTitle = currentVideo.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     invoke('update_smtc_metadata', {
       title: cleanTitle,
-      artist: 'noDir',
-      album: 'noDir Video',
+      artist: 'DocLinker',
+      album: 'DocLinker Video',
       isPlaying,
       mediaType: 'video',
     }).catch(() => {});

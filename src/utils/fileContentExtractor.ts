@@ -25,9 +25,9 @@ export async function getFileTextContentForAI(file: FileItem): Promise<string> {
   }
 
   // If text file content is not loaded yet, try loading it via Electron API
-  if (file.type === 'md' || file.type === 'code' || file.type === 'csv' || file.type === 'ipynb' || file.type === 'other') {
-    if (window.electronAPI?.readFileText && file.fullPath) {
-      const text = await window.electronAPI.readFileText(file.fullPath);
+  if (file.type === 'md' || file.type === 'code' || file.type === 'csv' || file.type === 'ipynb' || file.type === 'html' || file.type === 'other') {
+    if (window.fileAPI?.readFileText && file.fullPath) {
+      const text = await window.fileAPI.readFileText(file.fullPath);
       if (text) {
         file.content = text;
         return text;
@@ -91,9 +91,9 @@ async function getArrayBufferForFile(file: FileItem): Promise<ArrayBuffer | null
   if (file.arrayBuffer) return file.arrayBuffer;
 
   const targetPath = file.fullPath || file.path;
-  if (window.electronAPI?.readFileBuffer && targetPath) {
+  if (window.fileAPI?.readFileBuffer && targetPath) {
     try {
-      const buffer = await window.electronAPI.readFileBuffer(targetPath);
+      const buffer = await window.fileAPI.readFileBuffer(targetPath);
       if (buffer) {
         file.arrayBuffer = buffer;
         return buffer;

@@ -215,8 +215,8 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
         }
 
         let arrayBuf: ArrayBuffer | null = currentFile.arrayBuffer || null;
-        if (!arrayBuf && currentFile.fullPath && window.electronAPI?.readFileBuffer) {
-          arrayBuf = await window.electronAPI.readFileBuffer(currentFile.fullPath);
+        if (!arrayBuf && currentFile.fullPath && window.fileAPI?.readFileBuffer) {
+          arrayBuf = await window.fileAPI.readFileBuffer(currentFile.fullPath);
         }
         if (!arrayBuf && currentFile.url) {
           const res = await fetch(currentFile.url);
@@ -319,8 +319,8 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
   }, true);
 
   const handleOpenExternal = async () => {
-    if (file.fullPath && window.electronAPI?.openExternalFile) {
-      await window.electronAPI.openExternalFile(file.fullPath);
+    if (file.fullPath && window.fileAPI?.openExternalFile) {
+      await window.fileAPI.openExternalFile(file.fullPath);
     }
   };
 
@@ -496,7 +496,7 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({ file }) => {
             <Printer size={14} />
           </button>
 
-          {file.fullPath && window.electronAPI?.openExternalFile && (
+          {file.fullPath && window.fileAPI?.openExternalFile && (
             <button className="tool-btn" onClick={handleOpenExternal} title="Open in System PowerPoint App" style={{ color: '#fb923c' }}>
               <ExternalLink size={14} />
               <span>Open App</span>

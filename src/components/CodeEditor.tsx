@@ -241,10 +241,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onConte
   });
   const [themeId, setThemeId] = useState<CodeThemeId>(() => {
     try {
-      const saved = localStorage.getItem('notestack_code_theme') as CodeThemeId | null;
-      return saved && CODE_THEMES.some((t) => t.id === saved) ? saved : 'openidea-dark';
+      const saved = localStorage.getItem('notestack_code_theme_v2') as CodeThemeId | null;
+      return saved && CODE_THEMES.some((t) => t.id === saved) ? saved : 'github-light';
     } catch {
-      return 'openidea-dark';
+      return 'github-light';
     }
   });
   const [tabSize, setTabSize] = useState<2 | 4>(() => {
@@ -265,7 +265,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onConte
   useEffect(() => {
     const syncFromSettings = () => {
       try {
-        const t = localStorage.getItem('notestack_code_theme') as CodeThemeId | null;
+        const t = localStorage.getItem('notestack_code_theme_v2') as CodeThemeId | null;
         if (t && CODE_THEMES.some((c) => c.id === t)) setThemeId(t);
         const fs = Number(localStorage.getItem('notestack_code_font_size'));
         if (fs >= 10 && fs <= 26) setFontSize(fs);
@@ -534,7 +534,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onConte
             id: Date.now(),
             command: trimmed,
             stdout: '',
-            stderr: 'Shell commands require the noDir desktop app (Tauri runtime).',
+            stderr: 'Shell commands require the DocLinker desktop app (Tauri runtime).',
             exitCode: -1,
             durationMs: 0,
           },
@@ -907,7 +907,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = React.memo(({ file, onConte
   const handleThemeChange = useCallback((nextId: CodeThemeId) => {
     setThemeId(nextId);
     try {
-      localStorage.setItem('notestack_code_theme', nextId);
+      localStorage.setItem('notestack_code_theme_v2', nextId);
     } catch {
       // ignore storage errors
     }
